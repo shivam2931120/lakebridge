@@ -206,7 +206,6 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
             "role": self.prompts.question("Enter role", default="ACCOUNTADMIN"),
             "authenticator": "password",
             "password": self.prompts.password("Enter Programmatic Access Token (PAT)"),
-            "tz_info": self.prompts.question("Enter timezone (e.g. America/New_York)", default="UTC"),
         }
 
         # Profiler Settings - Fixed configuration (no user options)

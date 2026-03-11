@@ -92,7 +92,43 @@ def _create_connector(db_type: str, config: JsonObject) -> DatabaseConnector:
 
 class SnowflakeConnector(_BaseConnector):
     def _connect(self) -> Engine:
-        raise NotImplementedError("Snowflake connector not implemented")
+        try:
+            import snowflake.sqlalchemy
+            from sqlalchemy import create_engine
+        except ImportError as e:
+            raise ImportError(
+                "Snowflake connector requires 'snowflake-connector-python' and 'snowflake-sqlalchemy'. "
+                "Install with: pip install snowflake-connector-python snowflake-sqlalchemy"
+            ) from e
+
+        # Extract connection details from config
+        connection_config = self.config.get("connection", self.config)
+        
+        account = connection_config["account"]
+        user = connection_config["user"]
+        warehouse = connection_config.get("warehouse", "COMPUTE_WH")
+        database = connection_config.get("database", "SNOWFLAKE")
+        schema = connection_config.get("schema", "ACCOUNT_USAGE")
+        role = connection_config.get("role", "ACCOUNTADMIN")
+        authenticator = connection_config.get("authenticator", "password")
+
+        # Build Snowflake SQLAlchemy URL based on authentication method
+        if authenticator == "externalbrowser":
+            # For external browser authentication, don't include password in URL
+            snowflake_url = (
+                f"snowflake://{user}@{account}/"
+                f"{database}/{schema}?warehouse={warehouse}&role={role}&authenticator=externalbrowser"
+            )
+        else:
+            # For password authentication
+            password = connection_config["password"]
+            snowflake_url = (
+                f"snowflake://{user}:{password}@{account}/"
+                f"{database}/{schema}?warehouse={warehouse}&role={role}"
+            )
+
+        engine = create_engine(snowflake_url)
+        return engine
 
 
 class MSSQLConnector(_BaseConnector):

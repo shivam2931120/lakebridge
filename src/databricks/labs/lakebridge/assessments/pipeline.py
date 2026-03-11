@@ -5,6 +5,7 @@ import sys
 import venv
 import tempfile
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 from subprocess import CalledProcessError, PIPE, Popen, STDOUT, run
@@ -19,7 +20,10 @@ from databricks.labs.lakebridge.connections.database_manager import DatabaseMana
 
 logger = logging.getLogger(__name__)
 
-DB_NAME = "profiler_extract.db"
+
+def _make_db_name() -> str:
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return f"profiler_extract_{ts}.db"
 
 
 class StepExecutionStatus(str, Enum):
@@ -35,13 +39,23 @@ class StepExecutionResult:
     error_message: str | None = None
 
 
+DEFAULT_LOOKBACK_DAYS = 90
+DEFAULT_ADJUSTED_RATE = 2.00
+
+
 class PipelineClass:
-    def __init__(self, config: PipelineConfig, executor: DatabaseManager | None):
+    def __init__(self, config: PipelineConfig, executor: DatabaseManager | None, query_params: dict | None = None):
         self.config = config
         self.executor = executor
+        self.query_params = query_params or {"lookback_days": DEFAULT_LOOKBACK_DAYS}
         self._db_path_prefix = Path(config.extract_folder).expanduser()
         self._create_dir(self._db_path_prefix)
-        self._db_path = str(self._db_path_prefix / DB_NAME)
+        self.db_name = _make_db_name()
+        self._db_path = str(self._db_path_prefix / self.db_name)
+
+    @property
+    def db_path(self) -> Path:
+        return self._db_path_prefix / self.db_name
 
     def execute(self) -> list[StepExecutionResult]:
         logging.info(f"Pipeline initialized with config: {self.config.name}, version: {self.config.version}")
@@ -92,6 +106,10 @@ class PipelineClass:
 
             return StepExecutionResult(step_name=step.name, status=StepExecutionStatus.COMPLETE)
         except RuntimeError as e:
+            if step.optional:
+                logger.warning(f"Optional step '{step.name}' failed: {e}. Writing default value.")
+                self._write_optional_default(step)
+                return StepExecutionResult(step_name=step.name, status=StepExecutionStatus.COMPLETE)
             return StepExecutionResult(step_name=step.name, status=StepExecutionStatus.ERROR, error_message=str(e))
 
     def _log_step_result(self, result: StepExecutionResult):
@@ -103,16 +121,33 @@ class PipelineClass:
             case StepExecutionStatus.COMPLETE:
                 logger.info(f"Step {result.step_name} has completed successfully.")
 
+    def _write_optional_default(self, step: Step):
+        """Write a default value for optional steps that fail (e.g. adjusted_rate without a contract)."""
+        extract_ts = datetime.now(timezone.utc)
+        if step.name == "adjusted_rate":
+            with duckdb.connect(self._db_path) as conn:
+                conn.execute(
+                    "CREATE OR REPLACE TABLE adjusted_rate (ADJUSTED_RATE STRING, extract_timestamp TIMESTAMP)"
+                )
+                conn.execute(
+                    "INSERT INTO adjusted_rate VALUES (?, ?)",
+                    [str(DEFAULT_ADJUSTED_RATE), extract_ts],
+                )
+
     def _execute_sql_step(self, step: Step):
         logging.debug(f"Reading query from file: {step.extract_source}")
         query = read_text(Path(step.extract_source))
+
+        # Substitute template parameters (e.g. {lookback_days})
+        if self.query_params:
+            query = query.format(**self.query_params)
 
         if self.executor is None:
             logging.error("DatabaseManager executor is not set.")
             raise RuntimeError("DatabaseManager executor is not set.")
 
         # Execute the query using the database manager
-        logging.info(f"Executing query: {query}")
+        logging.info(f"Executing query for step: {step.name}")
         try:
             result = self.executor.fetch(query)
 
@@ -277,13 +312,22 @@ class PipelineClass:
         row_count = len(result.rows)
         logging.info(f"Query for step '{step_name}' returned {row_count} rows.")
 
+        # Add extract_timestamp column if not already present in the result
+        extract_ts = datetime.now(timezone.utc)
+        has_extract_ts = any(c.lower() == 'extract_timestamp' for c in result.columns)
+
         with duckdb.connect(self._db_path) as conn:
             # Note: step_name is validated to be SQL-safe by Step.__post_init__
             table_exists = self._table_exists(conn, step_name)
+
+            # Build DataFrame, adding extract_timestamp if needed
+            _result_frame = result.to_df()
+            if not has_extract_ts:
+                _result_frame['extract_timestamp'] = extract_ts
+
             conn.begin()
             if table_exists and mode == 'overwrite':
                 # Table exists and overwrite mode: Truncate then insert within a transaction to preserve existing DDL schema
-                _result_frame = result.to_df()
                 # Note: step_name is validated to be SQL-safe by Step.__post_init__
                 logging.debug(f"Overwriting existing table '{step_name}'")
                 conn.execute(f"TRUNCATE {step_name}")
@@ -291,14 +335,12 @@ class PipelineClass:
             else:
                 if table_exists:
                     # Table exists and append mode: insert into existing table (DuckDB handles type conversion)
-                    _result_frame = result.to_df()
                     # Note: step_name is validated to be SQL-safe by Step.__post_init__
                     statement = f"INSERT INTO {step_name} SELECT * FROM _result_frame"
                     logging.debug(f"Appending to existing table '{step_name}'")
                 else:
                     # Table doesn't exist: create table with native types from query result
                     # Use DDL steps for explicit type control when needed
-                    _result_frame = result.to_df()
                     # Note: step_name is validated to be SQL-safe by Step.__post_init__
                     statement = f"CREATE TABLE {step_name} AS SELECT * FROM _result_frame"
                     logging.debug(f"Creating new table '{step_name}' with native types")

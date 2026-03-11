@@ -21,6 +21,7 @@ class Step:
     flag: str = "active"
     dependencies: list[str] = field(default_factory=list)
     comment: str | None = None
+    optional: bool = False
 
     def __post_init__(self) -> None:
         """Validate step configuration to prevent SQL injection and configuration errors."""

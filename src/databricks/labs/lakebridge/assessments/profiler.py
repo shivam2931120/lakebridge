@@ -3,6 +3,7 @@ from pathlib import Path
 
 from databricks.labs.lakebridge.assessments.pipeline import PipelineClass
 from databricks.labs.lakebridge.assessments.profiler_config import PipelineConfig
+from databricks.labs.lakebridge.assessments.snowflake_computations import run_computations
 from databricks.labs.lakebridge.connections.database_manager import DatabaseManager
 from databricks.labs.lakebridge.connections.credential_manager import (
     create_credential_manager,
@@ -70,8 +71,15 @@ class Profiler:
             if extractor is None:
                 extractor = Profiler._setup_extractor(platform)
 
-            result = PipelineClass(pipeline_config, extractor).execute()
-            logger.info(f"Profile execution has completed successfully for {platform} for more info check: {result}.")
+            pipeline = PipelineClass(pipeline_config, extractor)
+            result = pipeline.execute()
+            logger.info(f"Profile extraction completed for {platform}: {result}")
+
+            # Run post-extraction computations for Snowflake
+            if platform == "snowflake":
+                run_computations(pipeline.db_path)
+                logger.info(f"Snowflake profiler output: {pipeline.db_path.resolve()}")
+
         except FileNotFoundError as e:
             logger.error(f"Configuration file not found for source {platform}: {e}")
             raise FileNotFoundError(f"Configuration file not found for source {platform}: {e}") from e

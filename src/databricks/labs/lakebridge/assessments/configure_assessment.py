@@ -178,6 +178,60 @@ class ConfigureSynapseAssessment(AssessmentConfigurator):
         return source
 
 
+class ConfigureSnowflakeAssessment(AssessmentConfigurator):
+    """Snowflake specific assessment configuration."""
+
+    def _configure_credentials(self) -> str:
+        cred_file = self._credential_file
+        source = self._source_name
+
+        logger.info(
+            "\n(local | env) \nlocal means values are read as plain text \nenv means values are read "
+            "from environment variables fall back to plain text if not variable is not found\n",
+        )
+        secret_vault_type = str(self.prompts.choice("Enter secret vault type (local | env)", ["local", "env"])).lower()
+        secret_vault_name = None
+
+        # Snowflake Connection Settings
+        logger.info("Snowflake Assessment Configuration")
+        logger.info("Authentication uses a Programmatic Access Token (PAT).")
+        logger.info("Generate one in Snowsight: Settings > Authentication > Programmatic access tokens")
+
+        snowflake_connection = {
+            "account": self.prompts.question("Enter Snowflake account URL (e.g., myorg-myaccount.snowflakecomputing.com)"),
+            "user": self.prompts.question("Enter username"),
+            "warehouse": self.prompts.question("Enter warehouse name", default="COMPUTE_WH"),
+            "database": self.prompts.question("Enter database name", default="SNOWFLAKE"),
+            "schema": self.prompts.question("Enter schema name", default="ACCOUNT_USAGE"),
+            "role": self.prompts.question("Enter role", default="ACCOUNTADMIN"),
+            "authenticator": "password",
+            "password": self.prompts.password("Enter Programmatic Access Token (PAT)"),
+            "tz_info": self.prompts.question("Enter timezone (e.g. America/New_York)", default="UTC"),
+        }
+
+        # Profiler Settings - Fixed configuration (no user options)
+        logger.info("📊 Assessment will profile all objects and metrics comprehensively")
+        snowflake_profiler = {
+            "lookback_days": 90,  # Fixed 90-day lookback
+            "exclude_system_objects": False,  # Include everything
+            "include_performance_metrics": True,
+            "include_cost_analysis": True,
+        }
+
+        credential = {
+            "secret_vault_type": secret_vault_type,
+            "secret_vault_name": secret_vault_name,
+            source: {
+                "connection": snowflake_connection,
+                "profiler": snowflake_profiler,
+            },
+        }
+        _save_to_disk(credential, cred_file)
+
+        logger.info(f"Credential template created for {source}.")
+        return source
+
+
 def create_assessment_configurator(
     source_system: str, product_name: str, prompts: Prompts, credential_file=None
 ) -> AssessmentConfigurator:
@@ -185,6 +239,7 @@ def create_assessment_configurator(
     configurators = {
         "mssql": ConfigureSqlServerAssessment,
         "synapse": ConfigureSynapseAssessment,
+        "snowflake": ConfigureSnowflakeAssessment,
     }
 
     if source_system not in configurators:

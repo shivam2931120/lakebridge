@@ -25,3 +25,5 @@ remorph_transpile/
 .mypy_cache
 .env
 *.dbc
+progress.md
+task.md

@@ -370,7 +370,7 @@ def _create_storage_summary(conn: duckdb.DuckDBPyConnection) -> None:
     extract_ts = datetime.now(timezone.utc)
 
     # Per-database storage (Cell 64)
-    # storage_usage.sql extracts STORAGE_BYTES and STORAGE_GB columns
+    # storage_usage.sql extracts AVERAGE_DATABASE_BYTES and computes STORAGE_GB
     conn.execute(f"""
         CREATE OR REPLACE TABLE storage_by_database AS
         SELECT

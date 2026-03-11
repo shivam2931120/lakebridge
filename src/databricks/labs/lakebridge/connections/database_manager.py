@@ -101,10 +101,12 @@ class SnowflakeConnector(_BaseConnector):
                 "Install with: pip install snowflake-connector-python snowflake-sqlalchemy"
             ) from e
 
+        from databricks.labs.lakebridge.connections.snowflake_utils import parse_snowflake_account
+
         # Extract connection details from config
         connection_config = self.config.get("connection", self.config)
-        
-        account = connection_config["account"]
+
+        account = parse_snowflake_account(connection_config["account"])
         user = connection_config["user"]
         warehouse = connection_config.get("warehouse", "COMPUTE_WH")
         database = connection_config.get("database", "SNOWFLAKE")

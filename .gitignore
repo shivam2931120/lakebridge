@@ -1,6 +1,5 @@
 .venv
 .venv_test
-.python-version
 .sdkmanrc
 .DS_Store
 *.pyc

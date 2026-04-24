@@ -885,8 +885,10 @@ def test_configure_all_override_installation(
             r"Enter source schema name for .*": "tpch_sf1000",
             r"Enter target catalog name for Databricks": "tpch",
             r"Enter target schema name for Databricks": "1000gb",
-            # Profiler Configuration Prompts
-            r"Select the source technology": "0",
+            # Profiler Configuration Prompts.
+            # Prompts.choice sorts alphabetically, so index 1 = synapse when
+            # PROFILER_SOURCE_SYSTEM is ["synapse", "snowflake"].
+            r"Select the source technology": "1",
             r"Enter the path to the profiler extract file:": "",
         }
     )

@@ -1,9 +1,16 @@
 import logging
 from pathlib import Path
 
+from databricks.labs.blueprint.tui import Prompts
+
 from databricks.labs.lakebridge.assessments.pipeline import PipelineClass
 from databricks.labs.lakebridge.assessments.profiler_config import PipelineConfig
-from databricks.labs.lakebridge.assessments.snowflake_computations import run_computations
+from databricks.labs.lakebridge.assessments.snowflake_computations import (
+    DEFAULT_MIGRATION_TIMEOUT_SECONDS,
+    MigrationComplexityTimeout,
+    run_computations,
+    run_migration_complexity,
+)
 from databricks.labs.lakebridge.connections.database_manager import DatabaseManager
 from databricks.labs.lakebridge.connections.credential_manager import (
     create_credential_manager,
@@ -78,6 +85,7 @@ class Profiler:
             # Run post-extraction computations for Snowflake
             if platform == "snowflake":
                 run_computations(pipeline.db_path)
+                self._run_migration_complexity_with_timeout(pipeline.db_path)
                 logger.info(f"Snowflake profiler output: {pipeline.db_path.resolve()}")
 
         except FileNotFoundError as e:
@@ -93,3 +101,38 @@ class Profiler:
         if not config_file.exists():
             raise FileNotFoundError(f"Configuration file not found: {config_file}")
         return config_file
+
+    @staticmethod
+    def _run_migration_complexity_with_timeout(
+        db_path: Path,
+        *,
+        timeout_seconds: int = DEFAULT_MIGRATION_TIMEOUT_SECONDS,
+        prompts: Prompts | None = None,
+    ) -> None:
+        """Run the migration complexity analysis with a default 6h timeout.
+
+        On timeout, prompt the user once. If they opt in, rerun without any
+        limit. If they decline, skip the step so the rest of the extract is
+        still usable.
+        """
+        try:
+            run_migration_complexity(db_path, timeout_seconds=timeout_seconds)
+            return
+        except MigrationComplexityTimeout:
+            logger.warning(
+                "Migration complexity analysis hit the %ds (%.1fh) timeout.",
+                timeout_seconds,
+                timeout_seconds / 3600,
+            )
+        prompts = prompts or Prompts()
+        logger.warning(
+            "This step classifies every unique query as native/simple/medium/complex "
+            "by parsing function calls against Snowflake + Photon function lists. "
+            "Large query histories can legitimately take many hours. "
+            "Retrying without a timeout lets it run to completion; the rest of the "
+            "extract is already saved so you can cancel (Ctrl+C) anytime."
+        )
+        if not prompts.confirm("Retry migration complexity analysis without a timeout?"):
+            logger.warning("Skipped migration complexity analysis; `migration_complexity` table will be missing.")
+            return
+        run_migration_complexity(db_path, timeout_seconds=None)

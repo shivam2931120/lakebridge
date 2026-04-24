@@ -8,15 +8,28 @@ this module creates computed summary tables used for TCO analysis:
 - classified_queries: queries joined with mappers to assign categories and credit costs
 - annual_usage_by_category: aggregated usage by workload category
 - storage_summary: per-database and total storage in GB/TB
+- migration_complexity: per-unique-query classification (native/simple/medium/complex)
+
+Migration complexity is opt-in with a wall-clock timeout because function
+extraction over large QUERY_HISTORYs can take hours.
 """
 
+import json
 import logging
+import threading
 from datetime import datetime, timezone
+from importlib.resources import files
 from pathlib import Path
 
 import duckdb
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_MIGRATION_TIMEOUT_SECONDS = 6 * 60 * 60  # 6 hours
+
+
+class MigrationComplexityTimeout(TimeoutError):
+    """Raised when the migration complexity analysis exceeds its wall-clock budget."""
 
 # Snowflake query type to workload category mapping
 # From the original Databricks notebook query_mapper
@@ -394,3 +407,188 @@ def _create_storage_summary(conn: duckdb.DuckDBPyConnection) -> None:
     """)
 
     logger.info("Created storage_by_database and storage_total tables")
+
+
+def _load_function_list(filename: str) -> list[str]:
+    resource = files("databricks.labs.lakebridge.resources.assessments.snowflake.function_lists").joinpath(filename)
+    return json.loads(resource.read_text())
+
+
+def _create_function_lookup_tables(conn: duckdb.DuckDBPyConnection) -> None:
+    """Load snowflake / photon / databricks function lists as DuckDB tables.
+
+    The photon list doubles as the Databricks SQL baseline: functions in use that
+    aren't Photon-accelerated are flagged as 'unsupported', which produces a
+    conservative (over-) estimate of migration complexity. Users who want a
+    sharper answer can run `SHOW FUNCTIONS` in a Databricks SQL warehouse and
+    replace `databricks_sql_functions.json` in the resources directory.
+    """
+    snowflake_fns = _load_function_list("snowflake_functions.json")
+    photon_fns = _load_function_list("photon_functions.json")
+    # For now, databricks_sql baseline == photon list (see docstring above).
+    databricks_fns = photon_fns
+
+    for table_name, fns in [
+        ("_fn_snowflake", snowflake_fns),
+        ("_fn_photon", photon_fns),
+        ("_fn_databricks_sql", databricks_fns),
+    ]:
+        conn.execute(f"CREATE OR REPLACE TABLE {table_name} (fn VARCHAR PRIMARY KEY)")
+        conn.executemany(f"INSERT INTO {table_name} VALUES (?)", [(f,) for f in sorted(set(fns))])
+
+
+def run_migration_complexity(
+    db_path: str | Path,
+    *,
+    timeout_seconds: int | None = DEFAULT_MIGRATION_TIMEOUT_SECONDS,
+) -> None:
+    """Build `migration_complexity` table from `classified_queries`.
+
+    For each unique QUERY_TEXT, extract candidate function calls via regex,
+    match them against Snowflake + Photon function lists, flag the ones that
+    aren't in the Databricks SQL baseline, and bucket the query into
+    native / simple / medium / complex.
+
+    Args:
+        db_path: path to the DuckDB profiler extract.
+        timeout_seconds: wall-clock budget; on exceed, the DuckDB connection is
+            interrupted and `MigrationComplexityTimeout` is raised. Pass None
+            to run without any limit.
+    """
+    db_path = str(db_path)
+    logger.info(
+        "Running migration complexity analysis on %s (timeout=%s)",
+        db_path,
+        "none" if timeout_seconds is None else f"{timeout_seconds}s",
+    )
+    conn = duckdb.connect(db_path)
+    timer: threading.Timer | None = None
+    interrupted = threading.Event()
+
+    def _interrupt() -> None:
+        interrupted.set()
+        logger.warning("Migration complexity analysis exceeded timeout; interrupting DuckDB query")
+        conn.interrupt()
+
+    if timeout_seconds is not None:
+        timer = threading.Timer(timeout_seconds, _interrupt)
+        timer.daemon = True
+        timer.start()
+
+    try:
+        _create_function_lookup_tables(conn)
+        _build_migration_complexity_table(conn)
+    except duckdb.InterruptException as e:
+        raise MigrationComplexityTimeout(
+            f"Migration complexity analysis timed out after {timeout_seconds}s"
+        ) from e
+    except Exception:
+        # If the timer fired concurrently with another error, prefer the timeout message.
+        if interrupted.is_set():
+            raise MigrationComplexityTimeout(
+                f"Migration complexity analysis timed out after {timeout_seconds}s"
+            )
+        raise
+    finally:
+        if timer is not None:
+            timer.cancel()
+        conn.close()
+
+    logger.info("Migration complexity analysis complete.")
+
+
+def _build_migration_complexity_table(conn: duckdb.DuckDBPyConnection) -> None:
+    """Build the per-unique-query complexity table. Pure DuckDB SQL.
+
+    Ported from parse_queries_for_functions() in the legacy Databricks
+    notebook (lib/function_parser.python).
+    """
+    extract_ts = datetime.now(timezone.utc)
+    # Word-then-open-paren extraction, lowercase for case-insensitive function matching.
+    conn.execute(f"""
+        CREATE OR REPLACE TABLE migration_complexity AS
+        WITH unique_queries AS (
+            SELECT
+                QUERY_TEXT,
+                ANY_VALUE(CATEGORY)        AS CATEGORY,
+                ANY_VALUE(WAREHOUSE_NAME)  AS WAREHOUSE_NAME,
+                COUNT(*)                   AS RUN_COUNTS,
+                SUM(QUERY_TIME_SECONDS)    AS QUERY_TIME_SECONDS,
+                SUM(TOTAL_CREDITS)         AS TOTAL_CREDITS
+            FROM classified_queries
+            WHERE QUERY_TEXT IS NOT NULL
+            GROUP BY QUERY_TEXT
+        ),
+        candidates AS (
+            SELECT
+                *,
+                regexp_extract_all(LOWER(QUERY_TEXT), '([a-z_][a-z0-9_]*)\\s*\\(', 1) AS _raw_fns
+            FROM unique_queries
+        ),
+        -- Keep only candidates that match at least one known function list.
+        exploded AS (
+            SELECT
+                c.QUERY_TEXT,
+                c.CATEGORY,
+                c.WAREHOUSE_NAME,
+                c.RUN_COUNTS,
+                c.QUERY_TIME_SECONDS,
+                c.TOTAL_CREDITS,
+                t.fn                        AS fn,
+                sf.fn IS NOT NULL           AS fn_sf,
+                ph.fn IS NOT NULL           AS fn_ph,
+                dbx.fn IS NOT NULL          AS fn_dbx
+            FROM candidates c,
+                 UNNEST(c._raw_fns) AS t(fn)
+                 LEFT JOIN _fn_snowflake      sf  ON sf.fn  = t.fn
+                 LEFT JOIN _fn_photon         ph  ON ph.fn  = t.fn
+                 LEFT JOIN _fn_databricks_sql dbx ON dbx.fn = t.fn
+        ),
+        matched AS (
+            SELECT
+                QUERY_TEXT,
+                CATEGORY,
+                WAREHOUSE_NAME,
+                RUN_COUNTS,
+                QUERY_TIME_SECONDS,
+                TOTAL_CREDITS,
+                array_agg(DISTINCT fn) FILTER (WHERE fn_sf OR fn_ph)                  AS FUNCTIONS,
+                array_agg(DISTINCT fn) FILTER (WHERE (fn_sf OR fn_ph) AND NOT fn_dbx) AS UNSUPPORTED_FUNCTIONS,
+                array_agg(DISTINCT fn) FILTER (WHERE fn_ph)                           AS PHOTON_FUNCTIONS
+            FROM exploded
+            GROUP BY QUERY_TEXT, CATEGORY, WAREHOUSE_NAME, RUN_COUNTS,
+                     QUERY_TIME_SECONDS, TOTAL_CREDITS
+        )
+        SELECT
+            QUERY_TEXT, CATEGORY, WAREHOUSE_NAME,
+            RUN_COUNTS, QUERY_TIME_SECONDS, TOTAL_CREDITS,
+            COALESCE(UNSUPPORTED_FUNCTIONS, []) AS UNSUPPORTED_FUNCTIONS,
+            COALESCE(PHOTON_FUNCTIONS, [])      AS PHOTON_FUNCTIONS,
+            contains(LOWER(QUERY_TEXT), 'with ')      AS CTE_FLAG,
+            contains(LOWER(QUERY_TEXT), 'over')       AS WINDOW_FLAG,
+            contains(LOWER(QUERY_TEXT), 'pivot')      AS PIVOT_FLAG,
+            contains(LOWER(QUERY_TEXT), 'group by')   AS AGGREGATION_FLAG,
+            contains(LOWER(QUERY_TEXT), 'cross join') AS CROSS_JOIN_FLAG,
+            CASE
+                WHEN len(COALESCE(UNSUPPORTED_FUNCTIONS, [])) > 4 THEN 'complex'
+                WHEN len(COALESCE(UNSUPPORTED_FUNCTIONS, [])) > 2 THEN 'medium'
+                WHEN len(COALESCE(UNSUPPORTED_FUNCTIONS, [])) > 0 THEN 'simple'
+                ELSE 'native'
+            END AS MIGRATION_COMPLEXITY,
+            sha256(
+                concat_ws('|',
+                    array_to_string(COALESCE(UNSUPPORTED_FUNCTIONS, []), ','),
+                    array_to_string(COALESCE(PHOTON_FUNCTIONS, []), ',')
+                )
+            ) AS FINGERPRINT,
+            TIMESTAMP '{extract_ts.isoformat()}' AS extract_timestamp
+        FROM matched
+    """)
+
+    row_count = conn.execute("SELECT COUNT(*) FROM migration_complexity").fetchone()[0]
+    by_complexity = conn.execute(
+        "SELECT MIGRATION_COMPLEXITY, COUNT(*) FROM migration_complexity GROUP BY 1 ORDER BY 1"
+    ).fetchall()
+    logger.info(f"Created migration_complexity table with {row_count} unique queries")
+    for complexity, count in by_complexity:
+        logger.info(f"  {complexity}: {count}")

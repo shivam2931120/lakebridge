@@ -730,9 +730,53 @@ def configure_secrets(*, w: WorkspaceClient) -> None:
     recon_conf.prompt_and_save_connection_details()
 
 
+def _warn_on_databricks_auth_ambiguity() -> None:
+    """Non-blocking: warn when DATABRICKS_TOKEN + ~/.databrickscfg may collide, or when
+    multiple profiles in ~/.databrickscfg point at the same host — both have tripped up
+    testers by surfacing opaque SDK errors."""
+    cfg_path = Path.home() / ".databrickscfg"
+    if not cfg_path.exists():
+        return
+    # Collect profile -> host from a minimal parser (avoid pulling in configparser edge cases).
+    hosts_by_profile: dict[str, str] = {}
+    current: str | None = None
+    for raw in cfg_path.read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1].strip()
+            continue
+        if current and "=" in line:
+            key, _, value = line.partition("=")
+            if key.strip().lower() == "host":
+                hosts_by_profile[current] = value.strip().rstrip("/")
+    # Collision: multiple profiles on the same host — SDK profile resolution gets confused.
+    by_host: dict[str, list[str]] = {}
+    for profile, host in hosts_by_profile.items():
+        by_host.setdefault(host, []).append(profile)
+    collisions = {host: profiles for host, profiles in by_host.items() if len(profiles) > 1}
+    for host, profiles in collisions.items():
+        logger.warning(
+            "Multiple profiles in ~/.databrickscfg point at the same host (%s): %s. "
+            "If authentication fails, consolidate to a single profile and run "
+            "`databricks auth login --profile <name>`.",
+            host,
+            ", ".join(profiles),
+        )
+    # DATABRICKS_TOKEN + cfg entries: SDK picks the env var first, which can shadow a valid profile.
+    if os.environ.get("DATABRICKS_TOKEN") and hosts_by_profile:
+        logger.warning(
+            "DATABRICKS_TOKEN is set while ~/.databrickscfg also has profiles. "
+            "The SDK will use the env var; if it's stale for this workspace, unset it "
+            "(`unset DATABRICKS_TOKEN`) to fall back to your profile."
+        )
+
+
 @lakebridge.command
 def configure_database_profiler(w: WorkspaceClient) -> None:
     """[Experimental] Installs and runs the Lakebridge Assessment package for database profiling"""
+    _warn_on_databricks_auth_ambiguity()
     ctx = ApplicationContext(w)
     ctx.add_user_agent_extra("cmd", "configure-profiler")
     prompts = ctx.prompts

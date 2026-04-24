@@ -130,7 +130,34 @@ class SnowflakeConnector(_BaseConnector):
             )
 
         engine = create_engine(snowflake_url)
+        # Force a real connection now so PAT/network-policy failures surface with
+        # actionable guidance instead of in the middle of pipeline execution.
+        try:
+            with engine.connect():
+                pass
+        except Exception as e:
+            self._raise_friendly_connect_error(e)
         return engine
+
+    @staticmethod
+    def _raise_friendly_connect_error(error: Exception) -> None:
+        msg = str(error)
+        docs_url = "https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake"
+        if "Network policy is required" in msg or "IP not allowed" in msg or "390422" in msg:
+            raise ConnectionError(
+                "Snowflake rejected the connection because of a network policy.\n"
+                "  - If no policy is attached to the account or user, Snowflake still requires the PAT to have one.\n"
+                "  - Quick fix: in Snowsight, open the PAT's '...' menu and choose 'Bypass requirement for network policy' "
+                "(max 24h). Full walkthrough: " + docs_url + "#part-3--bypass-the-network-policy-temporary\n"
+                f"  - Original error: {msg}"
+            ) from error
+        if "Invalid OAuth access token" in msg or "Incorrect username or password" in msg:
+            raise ConnectionError(
+                "Snowflake rejected the credentials. The PAT may be expired, revoked, mistyped, or for a different user.\n"
+                f"  - Regenerate a token: {docs_url}#part-2--create-a-personal-access-token\n"
+                f"  - Original error: {msg}"
+            ) from error
+        raise
 
 
 class MSSQLConnector(_BaseConnector):

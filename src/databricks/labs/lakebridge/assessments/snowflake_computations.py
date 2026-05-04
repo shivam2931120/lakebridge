@@ -311,6 +311,7 @@ def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
         CREATE OR REPLACE TABLE classified_queries AS
         SELECT
             A.QUERY_ID,
+            A.QUERY_TEXT,
             A.QUERY_TYPE,
             A.DATABASE_NAME,
             A.SCHEMA_NAME,

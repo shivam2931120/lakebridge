@@ -73,12 +73,31 @@ class Profiler:
         connect_config = cred_manager.get_credentials(platform)
         return DatabaseManager(platform, connect_config)
 
+    @staticmethod
+    def _resolve_query_params(extractor: DatabaseManager | None) -> dict | None:
+        # Pull the saved profiler config (e.g. lookback_days) off the extractor's connector,
+        # if it exposes one. Falls back to PipelineClass defaults when missing.
+        if extractor is None:
+            return None
+        connector = getattr(extractor, "connector", None)
+        config = getattr(connector, "config", None)
+        if not isinstance(config, dict):
+            return None
+        profiler_cfg = config.get("profiler")
+        if not isinstance(profiler_cfg, dict):
+            return None
+        lookback = profiler_cfg.get("lookback_days")
+        if lookback is None:
+            return None
+        return {"lookback_days": lookback}
+
     def _execute(self, platform: str, pipeline_config: PipelineConfig, extractor=None) -> None:
         try:
             if extractor is None:
                 extractor = Profiler._setup_extractor(platform)
 
-            pipeline = PipelineClass(pipeline_config, extractor)
+            query_params = self._resolve_query_params(extractor)
+            pipeline = PipelineClass(pipeline_config, extractor, query_params=query_params)
             result = pipeline.execute()
             logger.info(f"Profile extraction completed for {platform}: {result}")
 

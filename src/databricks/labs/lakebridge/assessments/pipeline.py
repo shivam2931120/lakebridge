@@ -39,7 +39,7 @@ class StepExecutionResult:
     error_message: str | None = None
 
 
-DEFAULT_LOOKBACK_DAYS = 90
+DEFAULT_LOOKBACK_DAYS = 365
 DEFAULT_ADJUSTED_RATE = 2.00
 
 

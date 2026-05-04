@@ -215,10 +215,13 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
             "password": self.prompts.password("Enter Programmatic Access Token (PAT)"),
         }
 
-        # Profiler Settings - Fixed configuration (no user options)
+        # Profiler Settings
         logger.info("📊 Assessment will profile all objects and metrics comprehensively")
+        # Snowflake's ACCOUNT_USAGE views retain 365 days. Default to the full window so credit
+        # totals match the legacy notebook; let the user dial it back for faster runs.
+        lookback_days = self._prompt_lookback_days()
         snowflake_profiler = {
-            "lookback_days": 90,  # Fixed 90-day lookback
+            "lookback_days": lookback_days,
             "exclude_system_objects": False,  # Include everything
             "include_performance_metrics": True,
             "include_cost_analysis": True,
@@ -236,6 +239,22 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
 
         logger.info(f"Credential template created for {source}.")
         return source
+
+    def _prompt_lookback_days(self) -> int:
+        # Snowflake retains 365 days in ACCOUNT_USAGE; clamp anything outside that range.
+        while True:
+            raw = self.prompts.question(
+                "Enter lookback window in days (1-365)",
+                default="365",
+            )
+            try:
+                value = int(raw)
+            except ValueError:
+                logger.warning("Lookback must be an integer; got %r", raw)
+                continue
+            if 1 <= value <= 365:
+                return value
+            logger.warning("Lookback must be between 1 and 365; got %d", value)
 
 
 def create_assessment_configurator(

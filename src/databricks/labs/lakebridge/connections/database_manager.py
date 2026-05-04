@@ -142,7 +142,12 @@ class SnowflakeConnector(_BaseConnector):
     @staticmethod
     def _raise_friendly_connect_error(error: Exception) -> None:
         msg = str(error)
-        docs_url = "https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake"
+        # TODO: switch back to https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake
+        # once the feature/snowflake-profiler PR merges and the docs site rebuilds.
+        docs_url = (
+            "https://github.com/databrickslabs/lakebridge/blob/feature/snowflake-profiler/"
+            "docs/lakebridge/docs/assessment/profiler/snowflake.mdx"
+        )
         if "Network policy is required" in msg or "IP not allowed" in msg or "390422" in msg:
             raise ConnectionError(
                 "Snowflake rejected the connection because of a network policy.\n"

@@ -198,10 +198,11 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
         logger.info("  1. Grab connection details from Snowsight: user menu > Account > View account details > Config File tab")
         logger.info("  2. Generate a PAT:                         user menu > Settings > Authentication > Programmatic access tokens")
         logger.info("  3. If needed, bypass the network policy:   on the token's ... menu > Bypass requirement for network policy")
-        logger.info(
-            "Full walkthrough with screenshots: "
-            "https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake"
-        )
+        # Print the URL outside the logger so the long log prefix doesn't wrap and break click-to-open.
+        # TODO: switch back to https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake
+        # once the feature/snowflake-profiler PR merges and the docs site rebuilds.
+        print("\nFull walkthrough with screenshots:")
+        print("  https://github.com/databrickslabs/lakebridge/blob/feature/snowflake-profiler/docs/lakebridge/docs/assessment/profiler/snowflake.mdx\n")
 
         snowflake_connection = {
             "account": self.prompts.question("Enter Snowflake account URL (e.g., myorg-myaccount.snowflakecomputing.com)"),

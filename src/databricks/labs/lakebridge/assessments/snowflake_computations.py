@@ -348,8 +348,72 @@ def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
             ON A.WAREHOUSE_NAME = E.WAREHOUSE_NAME
     """)
 
+    _append_background_service_credits(conn, extract_ts)
+
     row_count = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0]
     logger.info(f"Created classified_queries table with {row_count} rows")
+
+
+# Background-service usage tables billed outside query_history. Mirrors the
+# UNION ALL blocks in the legacy notebook (Cell 32). Each entry: (extract table,
+# CATEGORY label, QUERY_TEXT-style identifier column).
+_BACKGROUND_SERVICE_TABLES: list[tuple[str, str, str]] = [
+    ("pipe_usage", "SNOWPIPE", "PIPE_NAME"),
+    ("automatic_clustering", "AUTOCLUSTERING", "TABLE_NAME"),
+    ("materialized_view_refresh", "MATERIALIZED_VIEW", "TABLE_NAME"),
+]
+
+
+def _table_exists(conn: duckdb.DuckDBPyConnection, table: str) -> bool:
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM information_schema.tables "
+            "WHERE table_schema = 'main' AND table_name = ?",
+            [table],
+        ).fetchone()
+    )
+
+
+def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_ts: datetime) -> None:
+    """Append SNOWPIPE / AUTOCLUSTERING / MATERIALIZED_VIEW rows to classified_queries.
+
+    Each source table is optional in pipeline_config.yml — accounts that don't
+    use the feature simply won't have the table, and we skip silently.
+    """
+    for table_name, category, name_column in _BACKGROUND_SERVICE_TABLES:
+        if not _table_exists(conn, table_name):
+            logger.info("Skipping %s rows: extract table not present", category)
+            continue
+        # Schema-aware: only AUTOCLUSTERING and MATERIALIZED_VIEW sources have
+        # database/schema columns; PIPE_USAGE_HISTORY does not.
+        has_db = name_column == "TABLE_NAME"
+        database_expr = "DATABASE_NAME" if has_db else "NULL"
+        schema_expr = "SCHEMA_NAME" if has_db else "NULL"
+        before = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0]
+        conn.execute(f"""
+            INSERT INTO classified_queries
+            SELECT
+                NULL                                                     AS QUERY_ID,
+                {name_column}                                            AS QUERY_TEXT,
+                '{category}'                                             AS QUERY_TYPE,
+                {database_expr}                                          AS DATABASE_NAME,
+                {schema_expr}                                            AS SCHEMA_NAME,
+                NULL                                                     AS USER_NAME,
+                NULL                                                     AS WAREHOUSE_NAME,
+                NULL                                                     AS WAREHOUSE_SIZE,
+                START_TIME,
+                END_TIME,
+                '{category}'                                             AS CATEGORY,
+                EPOCH(END_TIME) - EPOCH(START_TIME)                      AS QUERY_TIME_SECONDS,
+                COALESCE(CAST(CREDITS_USED AS DOUBLE), 0)                AS COMPUTE_CREDITS,
+                0                                                        AS CLOUD_CREDITS,
+                COALESCE(CAST(CREDITS_USED AS DOUBLE), 0)                AS TOTAL_CREDITS,
+                COALESCE(CAST(CREDITS_USED AS DOUBLE), 0)                AS CALCULATED_TOTAL_CREDITS,
+                TIMESTAMP '{extract_ts.isoformat()}'                     AS extract_timestamp
+            FROM {table_name}
+        """)
+        added = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0] - before
+        logger.info("Appended %d %s rows to classified_queries", added, category)
 
 
 def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:

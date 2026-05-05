@@ -37,8 +37,10 @@ SELECT
     END as QUERY_DURATION_CATEGORY,
     CURRENT_TIMESTAMP() as EXTRACT_TIMESTAMP
 FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
+-- No NULL filters: legacy ingested SELECT * with no WHERE clause and we need
+-- parity. Cloud-services-only queries (NULL warehouse_name) carry the bulk of
+-- CREDITS_USED_CLOUD_SERVICES; system/replication queries have NULL user_name;
+-- both legitimately belong in classified_queries (downstream joins are LEFT
+-- JOIN + COALESCE, so NULLs degrade cleanly to category='OTHER' and 0 compute).
 WHERE START_TIME >= DATEADD('day', -{lookback_days}, CURRENT_TIMESTAMP())
-    AND QUERY_TYPE IS NOT NULL
-    AND USER_NAME IS NOT NULL
-    AND WAREHOUSE_NAME IS NOT NULL
 ORDER BY START_TIME DESC;

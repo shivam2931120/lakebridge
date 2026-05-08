@@ -193,19 +193,9 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
 
         # Snowflake Connection Settings
         logger.info("Snowflake Assessment Configuration")
-        logger.info("Authentication uses a Programmatic Access Token (PAT). Setup has 3 parts:")
+        logger.info("Authentication uses a Programmatic Access Token (PAT). See Snowflake's docs:")
         logger.info(
-            "  1. Grab connection details from Snowsight: user menu > Account > View account details > Config File tab"
-        )
-        logger.info(
-            "  2. Generate a PAT:                         user menu > Settings > Authentication > Programmatic access tokens"
-        )
-        logger.info(
-            "  3. If needed, bypass the network policy:   on the token's ... menu > Bypass requirement for network policy"
-        )
-        logger.info(
-            "Full walkthrough: "
-            "https://docs.snowflake.com/en/user-guide/programmatic-access-tokens"
+            "  https://docs.snowflake.com/en/user-guide/programmatic-access-tokens"
             "#generating-a-programmatic-access-token"
         )
 

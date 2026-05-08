@@ -8,6 +8,7 @@ summary tables come out right. No real Snowflake connection is involved.
 import duckdb
 import pytest
 
+from databricks.labs.lakebridge.assessments import snowflake_computations as sc
 from databricks.labs.lakebridge.assessments.snowflake_computations import (
     MigrationComplexityTimeout,
     QUERY_TYPE_TO_CATEGORY,
@@ -207,8 +208,6 @@ def test_migration_complexity_converts_duckdb_interrupt_to_typed_timeout(tmp_pat
     db_path = tmp_path / "extract.db"
     _seed_extract(db_path)
     run_computations(db_path)
-
-    from databricks.labs.lakebridge.assessments import snowflake_computations as sc
 
     def _raise_interrupt(_conn):
         raise duckdb.InterruptException("interrupted")

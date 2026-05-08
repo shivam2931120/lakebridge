@@ -22,8 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 def _make_db_name() -> str:
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return f"profiler_extract_{ts}.db"
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    return f"profiler_extract_{timestamp}.db"
 
 
 class StepExecutionStatus(str, Enum):
@@ -312,7 +312,6 @@ class PipelineClass:
         row_count = len(result.rows)
         logging.info(f"Query for step '{step_name}' returned {row_count} rows.")
 
-        # Add extract_timestamp column if not already present in the result
         extract_ts = datetime.now(timezone.utc)
         has_extract_ts = any(c.lower() == 'extract_timestamp' for c in result.columns)
 
@@ -320,9 +319,18 @@ class PipelineClass:
             # Note: step_name is validated to be SQL-safe by Step.__post_init__
             table_exists = self._table_exists(conn, step_name)
 
-            # Build DataFrame, adding extract_timestamp if needed
+            # Decide whether to inject extract_timestamp into the result frame:
+            # skip if it's already there, skip if the existing target table doesn't
+            # have the column (DDL-created tables fix their schema), otherwise add it.
+            if has_extract_ts:
+                add_extract_ts = False
+            elif not table_exists:
+                add_extract_ts = True
+            else:
+                add_extract_ts = "extract_timestamp" in {c.lower() for c in self._table_columns(conn, step_name)}
+
             _result_frame = result.to_df()
-            if not has_extract_ts:
+            if add_extract_ts:
                 _result_frame['extract_timestamp'] = extract_ts
 
             conn.begin()
@@ -358,6 +366,13 @@ class PipelineClass:
             "SELECT COUNT(*) FROM information_schema.tables WHERE table_name = ?", [table_name]
         ).fetchone()
         return result[0] > 0 if result else False
+
+    @staticmethod
+    def _table_columns(conn: duckdb.DuckDBPyConnection, table_name: str) -> list[str]:
+        rows = conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?", [table_name]
+        ).fetchall()
+        return [row[0] for row in rows]
 
     @staticmethod
     def _create_dir(dir_path: Path):

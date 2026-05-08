@@ -13,19 +13,11 @@ from databricks.labs.lakebridge.connections.snowflake_utils import (
 
 
 def _raise_friendly(error: Exception):
-    """Mirror the real call site: invoke the helper from inside an except block.
-
-    The helper ends with a bare `raise`, which is only valid when an exception
-    is active. Production code calls it from `except Exception as e:` — we do
-    the same here so unmapped errors propagate naturally.
-    """
+    """Convenience wrapper that returns the wrapped ConnectionError (or re-raises original)."""
     try:
-        try:
-            raise error
-        except Exception as e:  # noqa: BLE001 — mimic the production call site
-            SnowflakeConnector._raise_friendly_connect_error(e)
-    except ConnectionError as ce:
-        return ce
+        SnowflakeConnector.raise_friendly_connect_error(error)
+    except ConnectionError as connection_error:
+        return connection_error
     return None
 
 
@@ -39,9 +31,9 @@ def _raise_friendly(error: Exception):
 )
 def test_network_policy_errors_get_bypass_guidance(snippet):
     err = Exception(snippet)
-    ce = _raise_friendly(err)
-    assert ce is not None
-    msg = str(ce)
+    wrapped = _raise_friendly(err)
+    assert wrapped is not None
+    msg = str(wrapped)
     assert "network policy" in msg.lower()
     assert "Bypass requirement for network policy" in msg
     assert "#part-3--bypass-the-network-policy-temporary" in msg
@@ -56,20 +48,18 @@ def test_network_policy_errors_get_bypass_guidance(snippet):
 )
 def test_credential_errors_get_pat_regenerate_guidance(snippet):
     err = Exception(snippet)
-    ce = _raise_friendly(err)
-    assert ce is not None
-    msg = str(ce)
+    wrapped = _raise_friendly(err)
+    assert wrapped is not None
+    msg = str(wrapped)
     assert "credentials" in msg.lower()
     assert "#part-2--create-a-personal-access-token" in msg
 
 
 def test_unknown_error_is_re_raised_unchanged():
     """Unmapped errors should propagate as-is (not wrapped in our ConnectionError)."""
+    err = RuntimeError("some other failure")
     with pytest.raises(RuntimeError, match="some other failure"):
-        try:
-            raise RuntimeError("some other failure")
-        except Exception as e:  # noqa: BLE001
-            SnowflakeConnector._raise_friendly_connect_error(e)
+        SnowflakeConnector.raise_friendly_connect_error(err)
 
 
 # ---- account URL parsing ------------------------------------------------------------
@@ -91,7 +81,7 @@ def test_parse_snowflake_account(raw, expected):
 
 
 @pytest.mark.parametrize(
-    "ident, ok",
+    "ident, expected",
     [
         ("MYORG-MYACCOUNT", True),
         ("abc_123", True),
@@ -100,5 +90,5 @@ def test_parse_snowflake_account(raw, expected):
         ("has.dot", False),
     ],
 )
-def test_validate_snowflake_account(ident, ok):
-    assert validate_snowflake_account(ident) is ok
+def test_validate_snowflake_account(ident, expected):
+    assert validate_snowflake_account(ident) is expected

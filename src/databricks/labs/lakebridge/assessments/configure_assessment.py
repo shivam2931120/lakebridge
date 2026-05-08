@@ -260,11 +260,11 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
             try:
                 value = int(raw)
             except ValueError:
-                logger.warning("Lookback must be an integer; got %r", raw)
+                logger.warning(f"Lookback must be an integer; got {raw!r}")
                 continue
             if 1 <= value <= 365:
                 return value
-            logger.warning("Lookback must be between 1 and 365; got %d", value)
+            logger.warning(f"Lookback must be between 1 and 365; got {value}")
 
 
 def create_assessment_configurator(

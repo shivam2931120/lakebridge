@@ -92,27 +92,26 @@ class Profiler:
         return {"lookback_days": lookback}
 
     def _execute(self, platform: str, pipeline_config: PipelineConfig, extractor=None) -> None:
-        try:
-            if extractor is None:
-                extractor = Profiler._setup_extractor(platform)
+        if extractor is None:
+            extractor = Profiler._setup_extractor(platform)
 
+        try:
             query_params = self._resolve_query_params(extractor)
             pipeline = PipelineClass(pipeline_config, extractor, query_params=query_params)
             result = pipeline.execute()
             logger.info(f"Profile extraction completed for {platform}: {result}")
-
-            # Run post-extraction computations for Snowflake
-            if platform == "snowflake":
-                run_computations(pipeline.db_path)
-                self._run_migration_complexity_with_timeout(pipeline.db_path)
-                logger.info(f"Snowflake profiler output: {pipeline.db_path.resolve()}")
-
         except FileNotFoundError as e:
             logger.error(f"Configuration file not found for source {platform}: {e}")
             raise FileNotFoundError(f"Configuration file not found for source {platform}: {e}") from e
         except Exception as e:
             logger.error(f"Error executing pipeline for source {platform}: {e}")
             raise RuntimeError(f"Pipeline execution failed for source {platform} : {e}") from e
+
+        # Snowflake-specific post-extraction computations.
+        if platform == "snowflake":
+            run_computations(pipeline.db_path)
+            self._run_migration_complexity_with_timeout(pipeline.db_path)
+            logger.info(f"Snowflake profiler output: {pipeline.db_path.resolve()}")
 
     @staticmethod
     def _locate_config(config_path: str | Path) -> Path:
@@ -138,11 +137,8 @@ class Profiler:
             run_migration_complexity(db_path, timeout_seconds=timeout_seconds)
             return
         except MigrationComplexityTimeout:
-            logger.warning(
-                "Migration complexity analysis hit the %ds (%.1fh) timeout.",
-                timeout_seconds,
-                timeout_seconds / 3600,
-            )
+            hours = timeout_seconds / 3600
+            logger.warning(f"Migration complexity analysis hit the {timeout_seconds}s ({hours:.1f}h) timeout.")
         prompts = prompts or Prompts()
         logger.warning(
             "This step classifies every unique query as native/simple/medium/complex "

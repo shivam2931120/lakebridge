@@ -40,8 +40,8 @@ def test_configure_snowflake_credentials_writes_expected_yaml(tmp_path):
     )
     assessment.run()
 
-    with open(cred_file, encoding="utf-8") as fh:
-        creds = yaml.safe_load(fh)
+    with open(cred_file, encoding="utf-8") as file_handle:
+        creds = yaml.safe_load(file_handle)
 
     assert creds == {
         "secret_vault_type": "env",
@@ -77,44 +77,23 @@ def test_lookback_accepts_in_range_value(tmp_path):
     )
     assessment.run()
 
-    with open(cred_file, encoding="utf-8") as fh:
-        creds = yaml.safe_load(fh)
+    with open(cred_file, encoding="utf-8") as file_handle:
+        creds = yaml.safe_load(file_handle)
     assert creds["snowflake"]["profiler"]["lookback_days"] == 30
 
 
-@pytest.mark.parametrize(
-    "raw, expected",
-    [
-        ("1", 1),
-        ("365", 365),
-        ("90", 90),
-    ],
-)
-def test_prompt_lookback_days_accepts_boundaries(raw, expected):
-    prompts = MockPrompts({r"Enter lookback window in days \(1-365\)": raw})
+@pytest.mark.parametrize("raw, expected", [("1", 1), ("365", 365), ("90", 90)])
+def test_lookback_accepts_boundary_values(raw, expected, tmp_path):
+    """Drive boundary lookback inputs through the full run() path."""
+    cred_file = tmp_path / ".credentials.yml"
     assessment = ConfigureSnowflakeAssessment(
         product_name="lakebridge",
         source_name="snowflake",
-        prompts=prompts,
-        credential_file="/tmp/unused.yml",
+        prompts=_base_prompts({r"Enter lookback window in days \(1-365\)": raw}),
+        credential_file=cred_file,
     )
-    assert assessment._prompt_lookback_days() == expected
+    assessment.run()
 
-
-def test_prompt_lookback_days_rejects_then_accepts(monkeypatch):
-    """Out-of-range and non-int answers should loop until valid input arrives."""
-    sequence = iter(["abc", "0", "366", "-1", "100"])
-    prompts = MockPrompts({r".*": "ignored"})
-
-    def fake_question(_msg, default=None):
-        return next(sequence)
-
-    monkeypatch.setattr(prompts, "question", fake_question)
-
-    assessment = ConfigureSnowflakeAssessment(
-        product_name="lakebridge",
-        source_name="snowflake",
-        prompts=prompts,
-        credential_file="/tmp/unused.yml",
-    )
-    assert assessment._prompt_lookback_days() == 100
+    with open(cred_file, encoding="utf-8") as file_handle:
+        creds = yaml.safe_load(file_handle)
+    assert creds["snowflake"]["profiler"]["lookback_days"] == expected

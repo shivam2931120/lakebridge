@@ -258,7 +258,7 @@ def _create_mapper_tables(conn: duckdb.DuckDBPyConnection) -> None:
 
     # Query type to category mapper
     conn.execute(
-        "CREATE OR REPLACE TABLE query_mapper " "(query_type VARCHAR, category VARCHAR, extract_timestamp TIMESTAMP)"
+        "CREATE OR REPLACE TABLE query_mapper (query_type VARCHAR, category VARCHAR, extract_timestamp TIMESTAMP)"
     )
     conn.executemany(
         "INSERT INTO query_mapper VALUES (?, ?, ?)",
@@ -373,7 +373,7 @@ _BACKGROUND_SERVICE_TABLES: list[tuple[str, str, str]] = [
 def _table_exists(conn: duckdb.DuckDBPyConnection, table: str) -> bool:
     return bool(
         conn.execute(
-            "SELECT 1 FROM information_schema.tables " "WHERE table_schema = 'main' AND table_name = ?",
+            "SELECT 1 FROM information_schema.tables WHERE table_schema = 'main' AND table_name = ?",
             [table],
         ).fetchone()
     )
@@ -394,7 +394,7 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
     """
     for table_name, category, name_column in _BACKGROUND_SERVICE_TABLES:
         if not _table_exists(conn, table_name):
-            logger.info("Skipping %s rows: extract table not present", category)
+            logger.info(f"Skipping {category} rows: extract table not present")
             continue
         # Schema-aware: only AUTOCLUSTERING and MATERIALIZED_VIEW sources have
         # database/schema columns; PIPE_USAGE_HISTORY does not.
@@ -427,7 +427,7 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
         """
         )
         added = _count(conn, "classified_queries") - before
-        logger.info("Appended %d %s rows to classified_queries", added, category)
+        logger.info(f"Appended {added} {category} rows to classified_queries")
 
 
 def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:
@@ -513,11 +513,11 @@ def _create_function_lookup_tables(conn: duckdb.DuckDBPyConnection) -> None:
     # For now, databricks_sql baseline == photon list (see docstring above).
     databricks_fns = photon_fns
 
-    for table_name, fns in [
+    for table_name, fns in (
         ("_fn_snowflake", snowflake_fns),
         ("_fn_photon", photon_fns),
         ("_fn_databricks_sql", databricks_fns),
-    ]:
+    ):
         conn.execute(f"CREATE OR REPLACE TABLE {table_name} (fn VARCHAR PRIMARY KEY)")
         conn.executemany(f"INSERT INTO {table_name} VALUES (?)", [(f,) for f in sorted(set(fns))])
 
@@ -541,11 +541,8 @@ def run_migration_complexity(
             to run without any limit.
     """
     db_path = str(db_path)
-    logger.info(
-        "Running migration complexity analysis on %s (timeout=%s)",
-        db_path,
-        "none" if timeout_seconds is None else f"{timeout_seconds}s",
-    )
+    timeout_label = "none" if timeout_seconds is None else f"{timeout_seconds}s"
+    logger.info(f"Running migration complexity analysis on {db_path} (timeout={timeout_label})")
     conn = duckdb.connect(db_path)
     timer: threading.Timer | None = None
     interrupted = threading.Event()
@@ -565,10 +562,12 @@ def run_migration_complexity(
         _build_migration_complexity_table(conn)
     except duckdb.InterruptException as e:
         raise MigrationComplexityTimeout(f"Migration complexity analysis timed out after {timeout_seconds}s") from e
-    except Exception:
+    except Exception as exc:
         # If the timer fired concurrently with another error, prefer the timeout message.
         if interrupted.is_set():
-            raise MigrationComplexityTimeout(f"Migration complexity analysis timed out after {timeout_seconds}s")
+            raise MigrationComplexityTimeout(
+                f"Migration complexity analysis timed out after {timeout_seconds}s"
+            ) from exc
         raise
     finally:
         if timer is not None:

@@ -757,12 +757,11 @@ def _warn_on_databricks_auth_ambiguity() -> None:
         by_host.setdefault(host, []).append(profile)
     collisions = {host: profiles for host, profiles in by_host.items() if len(profiles) > 1}
     for host, profiles in collisions.items():
+        joined = ", ".join(profiles)
         logger.warning(
-            "Multiple profiles in ~/.databrickscfg point at the same host (%s): %s. "
+            f"Multiple profiles in ~/.databrickscfg point at the same host ({host}): {joined}. "
             "If authentication fails, consolidate to a single profile and run "
-            "`databricks auth login --profile <name>`.",
-            host,
-            ", ".join(profiles),
+            "`databricks auth login --profile <name>`."
         )
     # DATABRICKS_TOKEN + cfg entries: SDK picks the env var first, which can shadow a valid profile.
     if os.environ.get("DATABRICKS_TOKEN") and hosts_by_profile:

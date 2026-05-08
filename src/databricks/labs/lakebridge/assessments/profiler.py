@@ -1,16 +1,9 @@
 import logging
 from pathlib import Path
 
-from databricks.labs.blueprint.tui import Prompts
-
 from databricks.labs.lakebridge.assessments.pipeline import PipelineClass, DB_NAME
 from databricks.labs.lakebridge.assessments.profiler_config import PipelineConfig
-from databricks.labs.lakebridge.assessments.snowflake_computations import (
-    DEFAULT_MIGRATION_TIMEOUT_SECONDS,
-    MigrationComplexityTimeout,
-    run_computations,
-    run_migration_complexity,
-)
+from databricks.labs.lakebridge.assessments.snowflake_computations import run_post_extraction
 from databricks.labs.lakebridge.connections.database_manager import DatabaseManager
 from databricks.labs.lakebridge.connections.credential_manager import (
     create_credential_manager,
@@ -74,13 +67,12 @@ class Profiler:
         return DatabaseManager(platform, connect_config)
 
     def _execute(self, platform: str, pipeline_config: PipelineConfig, extractor=None) -> None:
-        if extractor is None:
-            extractor = Profiler._setup_extractor(platform)
-
         try:
-            pipeline = PipelineClass(pipeline_config, extractor)
-            result = pipeline.execute()
-            logger.info(f"Profile extraction completed for {platform}: {result}")
+            if extractor is None:
+                extractor = Profiler._setup_extractor(platform)
+
+            result = PipelineClass(pipeline_config, extractor).execute()
+            logger.info(f"Profile execution has completed successfully for {platform} for more info check: {result}.")
         except FileNotFoundError as e:
             logger.error(f"Configuration file not found for source {platform}: {e}")
             raise FileNotFoundError(f"Configuration file not found for source {platform}: {e}") from e
@@ -88,12 +80,8 @@ class Profiler:
             logger.error(f"Error executing pipeline for source {platform}: {e}")
             raise RuntimeError(f"Pipeline execution failed for source {platform} : {e}") from e
 
-        # Snowflake-specific post-extraction computations.
         if platform == "snowflake":
-            db_path = Path(pipeline_config.extract_folder).expanduser() / DB_NAME
-            run_computations(db_path)
-            self._run_migration_complexity_with_timeout(db_path)
-            logger.info(f"Snowflake profiler output: {db_path.resolve()}")
+            run_post_extraction(Path(pipeline_config.extract_folder).expanduser() / DB_NAME)
 
     @staticmethod
     def _locate_config(config_path: str | Path) -> Path:
@@ -101,35 +89,3 @@ class Profiler:
         if not config_file.exists():
             raise FileNotFoundError(f"Configuration file not found: {config_file}")
         return config_file
-
-    @staticmethod
-    def _run_migration_complexity_with_timeout(
-        db_path: Path,
-        *,
-        timeout_seconds: int = DEFAULT_MIGRATION_TIMEOUT_SECONDS,
-        prompts: Prompts | None = None,
-    ) -> None:
-        """Run the migration complexity analysis with a default 6h timeout.
-
-        On timeout, prompt the user once. If they opt in, rerun without any
-        limit. If they decline, skip the step so the rest of the extract is
-        still usable.
-        """
-        try:
-            run_migration_complexity(db_path, timeout_seconds=timeout_seconds)
-            return
-        except MigrationComplexityTimeout:
-            hours = timeout_seconds / 3600
-            logger.warning(f"Migration complexity analysis hit the {timeout_seconds}s ({hours:.1f}h) timeout.")
-        prompts = prompts or Prompts()
-        logger.warning(
-            "This step classifies every unique query as native/simple/medium/complex "
-            "by parsing function calls against Snowflake + Photon function lists. "
-            "Large query histories can legitimately take many hours. "
-            "Retrying without a timeout lets it run to completion; the rest of the "
-            "extract is already saved so you can cancel (Ctrl+C) anytime."
-        )
-        if not prompts.confirm("Retry migration complexity analysis without a timeout?"):
-            logger.warning("Skipped migration complexity analysis; `migration_complexity` table will be missing.")
-            return
-        run_migration_complexity(db_path, timeout_seconds=None)

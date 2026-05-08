@@ -23,6 +23,8 @@ from pathlib import Path
 
 import duckdb
 
+from databricks.labs.blueprint.tui import Prompts
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_MIGRATION_TIMEOUT_SECONDS = 6 * 60 * 60  # 6 hours
@@ -250,6 +252,41 @@ def run_computations(db_path: str | Path) -> None:
         _create_storage_summary(conn)
 
     logger.info("Post-extraction computations complete.")
+
+
+def run_post_extraction(
+    db_path: str | Path,
+    *,
+    timeout_seconds: int = DEFAULT_MIGRATION_TIMEOUT_SECONDS,
+    prompts: Prompts | None = None,
+) -> None:
+    """Run all post-extraction work for a Snowflake profiler run.
+
+    Builds the summary tables, then runs the migration complexity analysis
+    with a default 6h timeout. On timeout, prompt the user once: if they
+    opt in, rerun without a limit; otherwise skip so the rest of the
+    extract is still usable.
+    """
+    db_path = Path(db_path)
+    run_computations(db_path)
+    try:
+        run_migration_complexity(db_path, timeout_seconds=timeout_seconds)
+        return
+    except MigrationComplexityTimeout:
+        hours = timeout_seconds / 3600
+        logger.warning(f"Migration complexity analysis hit the {timeout_seconds}s ({hours:.1f}h) timeout.")
+    prompts = prompts or Prompts()
+    logger.warning(
+        "This step classifies every unique query as native/simple/medium/complex "
+        "by parsing function calls against Snowflake + Photon function lists. "
+        "Large query histories can legitimately take many hours. "
+        "Retrying without a timeout lets it run to completion; the rest of the "
+        "extract is already saved so you can cancel (Ctrl+C) anytime."
+    )
+    if not prompts.confirm("Retry migration complexity analysis without a timeout?"):
+        logger.warning("Skipped migration complexity analysis; `migration_complexity` table will be missing.")
+        return
+    run_migration_complexity(db_path, timeout_seconds=None)
 
 
 def _create_mapper_tables(conn: duckdb.DuckDBPyConnection) -> None:

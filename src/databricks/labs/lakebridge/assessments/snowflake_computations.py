@@ -666,11 +666,3 @@ def _build_migration_complexity_table(conn: duckdb.DuckDBPyConnection) -> None:
         FROM matched
     """
     )
-
-    row_count = _count(conn, "migration_complexity")
-    by_complexity = conn.execute(
-        "SELECT MIGRATION_COMPLEXITY, COUNT(*) FROM migration_complexity GROUP BY 1 ORDER BY 1"
-    ).fetchall()
-    logger.info(f"Created migration_complexity table with {row_count} unique queries")
-    for complexity, count in by_complexity:
-        logger.info(f"  {complexity}: {count}")

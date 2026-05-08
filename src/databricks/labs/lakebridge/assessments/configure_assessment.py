@@ -190,7 +190,6 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
             "from environment variables fall back to plain text if not variable is not found\n",
         )
         secret_vault_type = str(self.prompts.choice("Enter secret vault type (local | env)", ["local", "env"])).lower()
-        secret_vault_name = None
 
         # Snowflake Connection Settings
         logger.info("Snowflake Assessment Configuration")
@@ -204,12 +203,10 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
         logger.info(
             "  3. If needed, bypass the network policy:   on the token's ... menu > Bypass requirement for network policy"
         )
-        # Print the URL outside the logger so the long log prefix doesn't wrap and break click-to-open.
-        # TODO: switch back to https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake#create-a-snowflake-personal-access-token-pat
-        # once the feature/snowflake-profiler PR merges and the docs site rebuilds.
-        print("\nFull walkthrough with screenshots:")
-        print(
-            "  https://github.com/databrickslabs/lakebridge/blob/feature/snowflake-profiler/docs/lakebridge/docs/assessment/profiler/snowflake.mdx#create-a-snowflake-personal-access-token-pat\n"
+        logger.info(
+            "Full walkthrough: "
+            "https://docs.snowflake.com/en/user-guide/programmatic-access-tokens"
+            "#generating-a-programmatic-access-token"
         )
 
         snowflake_connection = {
@@ -225,46 +222,16 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
             "password": self.prompts.password("Enter Programmatic Access Token (PAT)"),
         }
 
-        # Profiler Settings
-        logger.info("📊 Assessment will profile all objects and metrics comprehensively")
-        # Snowflake's ACCOUNT_USAGE views retain 365 days. Default to the full window so credit
-        # totals match the legacy notebook; let the user dial it back for faster runs.
-        lookback_days = self._prompt_lookback_days()
-        snowflake_profiler = {
-            "lookback_days": lookback_days,
-            "exclude_system_objects": False,  # Include everything
-            "include_performance_metrics": True,
-            "include_cost_analysis": True,
-        }
-
         credential = {
             "secret_vault_type": secret_vault_type,
-            "secret_vault_name": secret_vault_name,
             source: {
                 "connection": snowflake_connection,
-                "profiler": snowflake_profiler,
             },
         }
         _save_to_disk(credential, cred_file)
 
         logger.info(f"Credential template created for {source}.")
         return source
-
-    def _prompt_lookback_days(self) -> int:
-        # Snowflake retains 365 days in ACCOUNT_USAGE; clamp anything outside that range.
-        while True:
-            raw = self.prompts.question(
-                "Enter lookback window in days (1-365)",
-                default="365",
-            )
-            try:
-                value = int(raw)
-            except ValueError:
-                logger.warning(f"Lookback must be an integer; got {raw!r}")
-                continue
-            if 1 <= value <= 365:
-                return value
-            logger.warning(f"Lookback must be between 1 and 365; got {value}")
 
 
 def create_assessment_configurator(

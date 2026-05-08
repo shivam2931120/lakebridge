@@ -6,140 +6,42 @@ import Admonition from '@theme/Admonition';
 
 # Snowflake Profiler Details
 
-- [Prerequisites](#prerequisites)
-- [Create a Snowflake Personal Access Token (PAT)](#create-a-snowflake-personal-access-token-pat)
-- [Configure Connection to Snowflake](#configure-connection-to-snowflake)
-- [Troubleshooting](#troubleshooting)
-
 ## Prerequisites
 
-- A Snowflake user with permission to create Personal Access Tokens and to query the `SNOWFLAKE.ACCOUNT_USAGE` schema (e.g., the `ACCOUNTADMIN` role or a role that has been granted `IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE`).
-- Network access from the machine running lakebridge to your Snowflake account.
+- A Snowflake user with permission to create Personal Access Tokens (PATs) and to query the `SNOWFLAKE.ACCOUNT_USAGE` schema (e.g., the `ACCOUNTADMIN` role or a role granted `IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE`).
+- Network access from the machine running Lakebridge to your Snowflake account.
 
-## Create a Snowflake Personal Access Token (PAT)
+## Authentication
 
-The Snowflake profiler authenticates with a **Personal Access Token (PAT)**. PATs are a good fit for CLI use because they authenticate programmatically without a password and without setting up key-pair auth.
+The Snowflake profiler authenticates with a **Programmatic Access Token (PAT)**. Follow Snowflake's official guide to generate one:
 
-### Part 1 — Pull your connection details
+[Snowflake docs: Programmatic access tokens](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens#generating-a-programmatic-access-token)
 
-#### Step 1. Open the user menu
+You'll need:
 
-In Snowsight, click your name / avatar in the bottom-left corner.
+- `account` — your Snowflake account identifier (e.g., `myorg-myaccount.snowflakecomputing.com`)
+- `user` — Snowflake username
+- `role`, `warehouse`, `database`, `schema` — typically `ACCOUNTADMIN`, `COMPUTE_WH`, `SNOWFLAKE`, `ACCOUNT_USAGE`
+- The PAT itself (paste when prompted for password)
 
-![Home and user avatar](/img/snowflake_pat/01-home-user-menu.png)
+If your account or user has a network policy, also see Snowflake's docs on [bypassing the network policy on a PAT](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens) for short-term testing from a dynamic IP.
 
-#### Step 2. Hover **Account** → click **View account details**
-
-Hover the **Account** row in the menu, then click **View account details** in the flyout.
-
-![View account details](/img/snowflake_pat/02-view-account-details.png)
-
-#### Step 3. Grab the values from the **Config File** tab
-
-Switch to the **Config File** tab. Snowflake pre-fills a config block with everything the profiler needs:
-
-- `account`
-- `user`
-- `role`
-- `warehouse`
-
-The `password = "XXXX…"` line is a placeholder — you'll replace it with your PAT in Part 2.
-
-![Config File tab](/img/snowflake_pat/03-config-file-connection.png)
-
-:::tip
-Keep this tab open — you'll paste these values into the `configure-database-profiler` prompts shortly.
-:::
-
-### Part 2 — Create a Personal Access Token
-
-#### Step 4. Open **Settings** from the user menu
-
-Back to the user menu (bottom-left avatar) → click **Settings**.
-
-![Open settings](/img/snowflake_pat/04-open-settings.png)
-
-#### Step 5. Go to **Authentication** → **Programmatic access tokens**
-
-In the Settings sidebar, click **Authentication**. Scroll to the **Programmatic access tokens** section and click **Generate token**.
-
-![Authentication page with PAT section](/img/snowflake_pat/05-authentication-pat-section.png)
-
-#### Step 6. Fill out the new token form
-
-- **Name** — something descriptive, e.g., `lakebridge-profiler`
-- **Comment** *(optional)* — who/what it's for
-- **Expires in** — shortest window that works; the profiler only needs the token during one run
-- **Grant access** — prefer **Single role** for least privilege (the role you selected in Step 3)
-
-Click **Generate**.
-
-![New PAT dialog](/img/snowflake_pat/06-new-pat-dialog.png)
-
-:::warning
-Snowflake will show the token value **exactly once** on the next screen. Copy it immediately into a password manager. If you lose it you'll have to generate a new one.
-:::
-
-### Part 3 — Bypass the network policy (temporary)
-
-By default, a PAT will be rejected if the account (or user) has a network policy that doesn't allow your IP — or if there's no network policy attached at all. For quick testing from a laptop on a dynamic IP, Snowflake lets you grant the token a **temporary bypass** (up to 24 hours).
-
-If the profiler fails with a `Network policy is required` or `IP not allowed` error, follow Steps 7 and 8.
-
-#### Step 7. Open the token's **…** menu → **Bypass requirement for network policy**
-
-Find your token in the list, click the **⋯** menu on the right, and choose **Bypass requirement for network policy**.
-
-![Bypass menu](/img/snowflake_pat/07-bypass-menu.png)
-
-#### Step 8. Set the bypass window and grant access
-
-Choose a duration (max **24 hours**) and click **Grant access**.
-
-![Bypass window modal](/img/snowflake_pat/08-bypass-window-modal.png)
-
-:::note
-This is a short-term escape hatch for testing. For anything persistent, attach a proper network policy that allow-lists the IP you'll be connecting from.
-:::
-
-## Configure Connection to Snowflake
-
-With your PAT + connection details in hand, run:
+## Configure and run the profiler
 
 ```bash
 databricks labs lakebridge configure-database-profiler
 ```
 
-Pick **snowflake** when prompted, then paste in the values from Part 1 and the PAT from Part 2.
-
-Then run the profiler:
+Pick **snowflake** when prompted, then paste the connection details and PAT.
 
 ```bash
 databricks labs lakebridge execute-database-profiler
 ```
 
-The extract is written to a timestamped DuckDB file in the current directory, e.g., `profiler_extract_YYYYMMDD_HHMMSS.db`. Inspect it with:
+The extract is written to a DuckDB file (`profiler_extract.db`) in the configured output directory. Inspect it with:
 
 ```bash
-duckdb profiler_extract_*.db "SHOW TABLES;"
-duckdb profiler_extract_*.db "SELECT * FROM annual_usage_by_category;"
-duckdb profiler_extract_*.db "SELECT * FROM storage_total;"
+duckdb profiler_extract.db "SHOW TABLES;"
+duckdb profiler_extract.db "SELECT * FROM annual_usage_by_category;"
+duckdb profiler_extract.db "SELECT * FROM storage_total;"
 ```
-
-## Troubleshooting
-
-| Symptom | Likely cause |
-|---|---|
-| `Network policy is required` | No network policy on the account — follow [Part 3](#part-3--bypass-the-network-policy-temporary) to grant a temporary bypass on the token |
-| `IP not allowed` / error `390422` | A network policy is active but your IP isn't allow-listed — bypass (Part 3) or add your IP to the policy |
-| `Invalid OAuth access token` | PAT expired, was mistyped, or was revoked |
-| `Incorrect username or password` | Wrong user, or the user doesn't own this PAT |
-| Hangs on connect | Wrong account identifier, or firewall egress blocked |
-| `Configuration file not found` on `execute-database-profiler` | Resource files aren't where the CLI expects them — reinstall with `databricks labs install lakebridge`, or if you installed manually, run the CLI from the repo root |
-
-## Security notes
-
-- Treat a PAT like a password. Anyone with it can act as you (within the token's role scope) until it expires.
-- Rotate tokens regularly and revoke any you aren't using from the same **Authentication** screen (the **⋯** menu has **Delete**).
-- Never commit a token to git. If you do, revoke it immediately.
-- The bypass window in Part 3 is temporary by design — don't rely on it as long-term configuration.

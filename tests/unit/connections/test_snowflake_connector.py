@@ -36,7 +36,7 @@ def test_network_policy_errors_get_bypass_guidance(snippet):
     msg = str(wrapped)
     assert "network policy" in msg.lower()
     assert "Bypass requirement for network policy" in msg
-    assert "#part-3--bypass-the-network-policy-temporary" in msg
+    assert "docs.snowflake.com/en/user-guide/programmatic-access-tokens" in msg
 
 
 @pytest.mark.parametrize(
@@ -52,7 +52,7 @@ def test_credential_errors_get_pat_regenerate_guidance(snippet):
     assert wrapped is not None
     msg = str(wrapped)
     assert "credentials" in msg.lower()
-    assert "#part-2--create-a-personal-access-token" in msg
+    assert "docs.snowflake.com/en/user-guide/programmatic-access-tokens" in msg
 
 
 def test_unknown_error_is_re_raised_unchanged():

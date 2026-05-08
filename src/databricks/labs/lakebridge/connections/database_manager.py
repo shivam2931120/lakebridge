@@ -139,24 +139,19 @@ class SnowflakeConnector(_BaseConnector):
     @staticmethod
     def raise_friendly_connect_error(error: Exception) -> None:
         msg = str(error)
-        # TODO: switch back to https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake
-        # once the feature/snowflake-profiler PR merges and the docs site rebuilds.
-        docs_url = (
-            "https://github.com/databrickslabs/lakebridge/blob/feature/snowflake-profiler/"
-            "docs/lakebridge/docs/assessment/profiler/snowflake.mdx"
-        )
+        docs_url = "https://docs.snowflake.com/en/user-guide/programmatic-access-tokens"
         if "Network policy is required" in msg or "IP not allowed" in msg or "390422" in msg:
             raise ConnectionError(
                 "Snowflake rejected the connection because of a network policy.\n"
                 "  - If no policy is attached to the account or user, Snowflake still requires the PAT to have one.\n"
                 "  - Quick fix: in Snowsight, open the PAT's '...' menu and choose 'Bypass requirement for network policy' "
-                f"(max 24h). Full walkthrough: {docs_url}#part-3--bypass-the-network-policy-temporary\n"
+                f"(max 24h). See Snowflake's PAT docs: {docs_url}\n"
                 f"  - Original error: {msg}"
             ) from error
         if "Invalid OAuth access token" in msg or "Incorrect username or password" in msg:
             raise ConnectionError(
                 "Snowflake rejected the credentials. The PAT may be expired, revoked, mistyped, or for a different user.\n"
-                f"  - Regenerate a token: {docs_url}#part-2--create-a-personal-access-token\n"
+                f"  - Regenerate a token: {docs_url}\n"
                 f"  - Original error: {msg}"
             ) from error
         # No friendly mapping for this error — re-raise with cause preserved.

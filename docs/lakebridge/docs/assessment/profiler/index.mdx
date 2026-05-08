@@ -89,26 +89,3 @@ Each execution will create a timestamped snapshot of your source environment.
 
 Visualize your profiler results as a Lakeview dashboard deployed directly to your Databricks workspace.
 See the full guide: [Profiler Summary Dashboard](./dashboards).
-
-## Troubleshooting Installation
-
-### `databricks labs install` fails with a GitHub 502 or zipball download error
-
-GitHub occasionally 502s when `databricks labs install` fetches a release zipball. If retries don't help, install manually from source:
-
-```bash
-git clone https://github.com/databrickslabs/lakebridge.git
-cd lakebridge
-pip install -e .
-```
-
-The profiler locates its resource files via the installed package, so `pip install -e .` works from any path — no need to copy files into `~/.databricks/labs/lakebridge/lib/`.
-
-### Multiple Databricks profiles or a stale `DATABRICKS_TOKEN`
-
-`configure-database-profiler` prints a warning when `~/.databrickscfg` has multiple profiles pointing at the same host, or when `DATABRICKS_TOKEN` is set alongside a config file. Either can cause the SDK to pick the wrong credentials. If you hit auth errors:
-
-```bash
-unset DATABRICKS_TOKEN            # if you want the config file to win
-databricks auth login --profile <your_profile>
-```

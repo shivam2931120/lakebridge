@@ -202,9 +202,7 @@ def test_run_computations_extract_timestamp_present(tmp_path):
             assert "extract_timestamp" in cols, f"{table} missing extract_timestamp"
 
 
-def test_migration_complexity_converts_duckdb_interrupt_to_typed_timeout(
-    tmp_path, monkeypatch
-):
+def test_migration_complexity_converts_duckdb_interrupt_to_typed_timeout(tmp_path, monkeypatch):
     """A duckdb.InterruptException from the SQL build should surface as our typed timeout error."""
     db_path = tmp_path / "extract.db"
     _seed_extract(db_path)

@@ -93,7 +93,9 @@ def _create_connector(db_type: str, config: JsonObject) -> DatabaseConnector:
 class SnowflakeConnector(_BaseConnector):
     def _connect(self) -> Engine:
         try:
-            import snowflake.sqlalchemy
+            # Side-effect import: registers the 'snowflake://' SQLAlchemy dialect
+            # so `create_engine("snowflake://...")` resolves below.
+            import snowflake.sqlalchemy  # noqa: F401
             from sqlalchemy import create_engine
         except ImportError as e:
             raise ImportError(
@@ -125,8 +127,7 @@ class SnowflakeConnector(_BaseConnector):
             # For password authentication
             password = connection_config["password"]
             snowflake_url = (
-                f"snowflake://{user}:{password}@{account}/"
-                f"{database}/{schema}?warehouse={warehouse}&role={role}"
+                f"snowflake://{user}:{password}@{account}/" f"{database}/{schema}?warehouse={warehouse}&role={role}"
             )
 
         engine = create_engine(snowflake_url)

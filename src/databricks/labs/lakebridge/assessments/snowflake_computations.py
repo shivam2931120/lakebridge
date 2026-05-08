@@ -31,6 +31,7 @@ DEFAULT_MIGRATION_TIMEOUT_SECONDS = 6 * 60 * 60  # 6 hours
 class MigrationComplexityTimeout(TimeoutError):
     """Raised when the migration complexity analysis exceeds its wall-clock budget."""
 
+
 # Snowflake query type to workload category mapping
 # From the original Databricks notebook query_mapper
 QUERY_TYPE_TO_CATEGORY = [
@@ -257,8 +258,7 @@ def _create_mapper_tables(conn: duckdb.DuckDBPyConnection) -> None:
 
     # Query type to category mapper
     conn.execute(
-        "CREATE OR REPLACE TABLE query_mapper "
-        "(query_type VARCHAR, category VARCHAR, extract_timestamp TIMESTAMP)"
+        "CREATE OR REPLACE TABLE query_mapper " "(query_type VARCHAR, category VARCHAR, extract_timestamp TIMESTAMP)"
     )
     conn.executemany(
         "INSERT INTO query_mapper VALUES (?, ?, ?)",
@@ -289,25 +289,30 @@ def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
     extract_ts = datetime.now(timezone.utc)
 
     # First create intermediate views for warehouse-level aggregates
-    conn.execute("""
+    conn.execute(
+        """
         CREATE OR REPLACE VIEW _classified_usage AS
         SELECT WAREHOUSE_NAME,
                SUM(CAST(TOTAL_ELAPSED_TIME AS DOUBLE) / 1000) AS TOTAL_DURATION_SECONDS
         FROM query_history
         GROUP BY WAREHOUSE_NAME
-    """)
+    """
+    )
 
-    conn.execute("""
+    conn.execute(
+        """
         CREATE OR REPLACE VIEW _classified_warehouse AS
         SELECT WAREHOUSE_NAME,
                SUM(CAST(CREDITS_USED AS DOUBLE)) AS TOTAL_CREDITS,
                SUM(CAST(CREDITS_USED_CLOUD_SERVICES AS DOUBLE)) AS CREDITS_CLOUD
         FROM warehouse_usage
         GROUP BY WAREHOUSE_NAME
-    """)
+    """
+    )
 
     # Now create the classified queries table
-    conn.execute(f"""
+    conn.execute(
+        f"""
         CREATE OR REPLACE TABLE classified_queries AS
         SELECT
             A.QUERY_ID,
@@ -346,7 +351,8 @@ def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
             ON A.WAREHOUSE_NAME = D.WAREHOUSE_NAME
         LEFT JOIN _classified_usage E
             ON A.WAREHOUSE_NAME = E.WAREHOUSE_NAME
-    """)
+    """
+    )
 
     _append_background_service_credits(conn, extract_ts)
 
@@ -367,8 +373,7 @@ _BACKGROUND_SERVICE_TABLES: list[tuple[str, str, str]] = [
 def _table_exists(conn: duckdb.DuckDBPyConnection, table: str) -> bool:
     return bool(
         conn.execute(
-            "SELECT 1 FROM information_schema.tables "
-            "WHERE table_schema = 'main' AND table_name = ?",
+            "SELECT 1 FROM information_schema.tables " "WHERE table_schema = 'main' AND table_name = ?",
             [table],
         ).fetchone()
     )
@@ -390,7 +395,8 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
         database_expr = "DATABASE_NAME" if has_db else "NULL"
         schema_expr = "SCHEMA_NAME" if has_db else "NULL"
         before = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0]
-        conn.execute(f"""
+        conn.execute(
+            f"""
             INSERT INTO classified_queries
             SELECT
                 NULL                                                     AS QUERY_ID,
@@ -411,7 +417,8 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
                 COALESCE(CAST(CREDITS_USED AS DOUBLE), 0)                AS CALCULATED_TOTAL_CREDITS,
                 TIMESTAMP '{extract_ts.isoformat()}'                     AS extract_timestamp
             FROM {table_name}
-        """)
+        """
+        )
         added = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0] - before
         logger.info("Appended %d %s rows to classified_queries", added, category)
 
@@ -423,7 +430,8 @@ def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:
     """
     extract_ts = datetime.now(timezone.utc)
 
-    conn.execute(f"""
+    conn.execute(
+        f"""
         CREATE OR REPLACE TABLE annual_usage_by_category AS
         SELECT
             CATEGORY,
@@ -434,7 +442,8 @@ def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:
             TIMESTAMP '{extract_ts.isoformat()}' AS extract_timestamp
         FROM classified_queries
         GROUP BY CATEGORY
-    """)
+    """
+    )
 
     row_count = conn.execute("SELECT COUNT(*) FROM annual_usage_by_category").fetchone()[0]
     logger.info(f"Created annual_usage_by_category table with {row_count} rows")
@@ -449,7 +458,8 @@ def _create_storage_summary(conn: duckdb.DuckDBPyConnection) -> None:
 
     # Per-database storage (Cell 64)
     # storage_usage.sql extracts AVERAGE_DATABASE_BYTES and computes STORAGE_GB
-    conn.execute(f"""
+    conn.execute(
+        f"""
         CREATE OR REPLACE TABLE storage_by_database AS
         SELECT
             DATABASE_NAME,
@@ -459,17 +469,20 @@ def _create_storage_summary(conn: duckdb.DuckDBPyConnection) -> None:
         FROM storage_usage
         WHERE USAGE_DATE = (SELECT MAX(USAGE_DATE) FROM storage_usage)
         ORDER BY GB DESC
-    """)
+    """
+    )
 
     # Total storage (Cell 66)
-    conn.execute(f"""
+    conn.execute(
+        f"""
         CREATE OR REPLACE TABLE storage_total AS
         SELECT
             SUM(CAST(STORAGE_GB AS DOUBLE) / 1024) AS TOTAL_TB,
             TIMESTAMP '{extract_ts.isoformat()}' AS extract_timestamp
         FROM storage_usage
         WHERE USAGE_DATE = (SELECT MAX(USAGE_DATE) FROM storage_usage)
-    """)
+    """
+    )
 
     logger.info("Created storage_by_database and storage_total tables")
 
@@ -544,15 +557,11 @@ def run_migration_complexity(
         _create_function_lookup_tables(conn)
         _build_migration_complexity_table(conn)
     except duckdb.InterruptException as e:
-        raise MigrationComplexityTimeout(
-            f"Migration complexity analysis timed out after {timeout_seconds}s"
-        ) from e
+        raise MigrationComplexityTimeout(f"Migration complexity analysis timed out after {timeout_seconds}s") from e
     except Exception:
         # If the timer fired concurrently with another error, prefer the timeout message.
         if interrupted.is_set():
-            raise MigrationComplexityTimeout(
-                f"Migration complexity analysis timed out after {timeout_seconds}s"
-            )
+            raise MigrationComplexityTimeout(f"Migration complexity analysis timed out after {timeout_seconds}s")
         raise
     finally:
         if timer is not None:
@@ -570,7 +579,8 @@ def _build_migration_complexity_table(conn: duckdb.DuckDBPyConnection) -> None:
     """
     extract_ts = datetime.now(timezone.utc)
     # Word-then-open-paren extraction, lowercase for case-insensitive function matching.
-    conn.execute(f"""
+    conn.execute(
+        f"""
         CREATE OR REPLACE TABLE migration_complexity AS
         WITH unique_queries AS (
             SELECT
@@ -648,7 +658,8 @@ def _build_migration_complexity_table(conn: duckdb.DuckDBPyConnection) -> None:
             ) AS FINGERPRINT,
             TIMESTAMP '{extract_ts.isoformat()}' AS extract_timestamp
         FROM matched
-    """)
+    """
+    )
 
     row_count = conn.execute("SELECT COUNT(*) FROM migration_complexity").fetchone()[0]
     by_complexity = conn.execute(

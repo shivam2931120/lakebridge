@@ -195,17 +195,27 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
         # Snowflake Connection Settings
         logger.info("Snowflake Assessment Configuration")
         logger.info("Authentication uses a Programmatic Access Token (PAT). Setup has 3 parts:")
-        logger.info("  1. Grab connection details from Snowsight: user menu > Account > View account details > Config File tab")
-        logger.info("  2. Generate a PAT:                         user menu > Settings > Authentication > Programmatic access tokens")
-        logger.info("  3. If needed, bypass the network policy:   on the token's ... menu > Bypass requirement for network policy")
+        logger.info(
+            "  1. Grab connection details from Snowsight: user menu > Account > View account details > Config File tab"
+        )
+        logger.info(
+            "  2. Generate a PAT:                         user menu > Settings > Authentication > Programmatic access tokens"
+        )
+        logger.info(
+            "  3. If needed, bypass the network policy:   on the token's ... menu > Bypass requirement for network policy"
+        )
         # Print the URL outside the logger so the long log prefix doesn't wrap and break click-to-open.
         # TODO: switch back to https://databrickslabs.github.io/lakebridge/docs/assessment/profiler/snowflake#create-a-snowflake-personal-access-token-pat
         # once the feature/snowflake-profiler PR merges and the docs site rebuilds.
         print("\nFull walkthrough with screenshots:")
-        print("  https://github.com/databrickslabs/lakebridge/blob/feature/snowflake-profiler/docs/lakebridge/docs/assessment/profiler/snowflake.mdx#create-a-snowflake-personal-access-token-pat\n")
+        print(
+            "  https://github.com/databrickslabs/lakebridge/blob/feature/snowflake-profiler/docs/lakebridge/docs/assessment/profiler/snowflake.mdx#create-a-snowflake-personal-access-token-pat\n"
+        )
 
         snowflake_connection = {
-            "account": self.prompts.question("Enter Snowflake account URL (e.g., myorg-myaccount.snowflakecomputing.com)"),
+            "account": self.prompts.question(
+                "Enter Snowflake account URL (e.g., myorg-myaccount.snowflakecomputing.com)"
+            ),
             "user": self.prompts.question("Enter username"),
             "warehouse": self.prompts.question("Enter warehouse name", default="COMPUTE_WH"),
             "database": self.prompts.question("Enter database name", default="SNOWFLAKE"),

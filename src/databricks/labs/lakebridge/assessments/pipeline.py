@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 def _make_db_name() -> str:
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(tz=UTC).strftime("%Y%m%d")
     return f"profiler_extract_{timestamp}.db"
 
 

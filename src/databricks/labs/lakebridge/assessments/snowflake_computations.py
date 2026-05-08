@@ -264,7 +264,6 @@ def _create_mapper_tables(conn: duckdb.DuckDBPyConnection) -> None:
         "INSERT INTO query_mapper VALUES (?, ?, ?)",
         [(qt, cat, extract_ts) for qt, cat in QUERY_TYPE_TO_CATEGORY],
     )
-    logger.info(f"Created query_mapper table with {len(QUERY_TYPE_TO_CATEGORY)} mappings")
 
     # Warehouse size to credits mapper
     conn.execute(
@@ -275,7 +274,6 @@ def _create_mapper_tables(conn: duckdb.DuckDBPyConnection) -> None:
         "INSERT INTO warehouse_mapper VALUES (?, ?, ?)",
         [(ws, cc, extract_ts) for ws, cc in WAREHOUSE_SIZE_TO_CREDITS],
     )
-    logger.info(f"Created warehouse_mapper table with {len(WAREHOUSE_SIZE_TO_CREDITS)} mappings")
 
 
 def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
@@ -356,9 +354,6 @@ def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
 
     _append_background_service_credits(conn, extract_ts)
 
-    row_count = _count(conn, "classified_queries")
-    logger.info(f"Created classified_queries table with {row_count} rows")
-
 
 # Background-service usage tables billed outside query_history. Mirrors the
 # UNION ALL blocks in the legacy notebook (Cell 32). Each entry: (extract table,
@@ -379,13 +374,6 @@ def _table_exists(conn: duckdb.DuckDBPyConnection, table: str) -> bool:
     )
 
 
-def _count(conn: duckdb.DuckDBPyConnection, table: str) -> int:
-    """COUNT(*) with a non-None assertion to satisfy mypy on fetchone()."""
-    row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
-    assert row is not None
-    return int(row[0])
-
-
 def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_ts: datetime) -> None:
     """Append SNOWPIPE / AUTOCLUSTERING / MATERIALIZED_VIEW rows to classified_queries.
 
@@ -394,14 +382,12 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
     """
     for table_name, category, name_column in _BACKGROUND_SERVICE_TABLES:
         if not _table_exists(conn, table_name):
-            logger.info(f"Skipping {category} rows: extract table not present")
             continue
         # Schema-aware: only AUTOCLUSTERING and MATERIALIZED_VIEW sources have
         # database/schema columns; PIPE_USAGE_HISTORY does not.
         has_db = name_column == "TABLE_NAME"
         database_expr = "DATABASE_NAME" if has_db else "NULL"
         schema_expr = "SCHEMA_NAME" if has_db else "NULL"
-        before = _count(conn, "classified_queries")
         conn.execute(
             f"""
             INSERT INTO classified_queries
@@ -426,8 +412,6 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
             FROM {table_name}
         """
         )
-        added = _count(conn, "classified_queries") - before
-        logger.info(f"Appended {added} {category} rows to classified_queries")
 
 
 def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:
@@ -451,9 +435,6 @@ def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:
         GROUP BY CATEGORY
     """
     )
-
-    row_count = _count(conn, "annual_usage_by_category")
-    logger.info(f"Created annual_usage_by_category table with {row_count} rows")
 
 
 def _create_storage_summary(conn: duckdb.DuckDBPyConnection) -> None:
@@ -490,8 +471,6 @@ def _create_storage_summary(conn: duckdb.DuckDBPyConnection) -> None:
         WHERE USAGE_DATE = (SELECT MAX(USAGE_DATE) FROM storage_usage)
     """
     )
-
-    logger.info("Created storage_by_database and storage_total tables")
 
 
 def _load_function_list(filename: str) -> list[str]:

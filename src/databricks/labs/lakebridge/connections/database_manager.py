@@ -95,7 +95,7 @@ class SnowflakeConnector(_BaseConnector):
         try:
             # Side-effect import: registers the 'snowflake://' SQLAlchemy dialect
             # so `create_engine("snowflake://...")` resolves below.
-            import snowflake.sqlalchemy  # noqa: F401
+            import snowflake.sqlalchemy  # type: ignore[import-untyped]  # noqa: F401
             from sqlalchemy import create_engine
         except ImportError as e:
             raise ImportError(
@@ -105,16 +105,18 @@ class SnowflakeConnector(_BaseConnector):
 
         from databricks.labs.lakebridge.connections.snowflake_utils import parse_snowflake_account
 
-        # Extract connection details from config
-        connection_config = self.config.get("connection", self.config)
+        # Extract connection details from config. The SDK types JSON values loosely;
+        # narrow to a plain dict so the dict-style accesses below typecheck.
+        raw = self.config.get("connection", self.config)
+        connection_config: dict[str, Any] = raw if isinstance(raw, dict) else dict(self.config)
 
-        account = parse_snowflake_account(connection_config["account"])
-        user = connection_config["user"]
-        warehouse = connection_config.get("warehouse", "COMPUTE_WH")
-        database = connection_config.get("database", "SNOWFLAKE")
-        schema = connection_config.get("schema", "ACCOUNT_USAGE")
-        role = connection_config.get("role", "ACCOUNTADMIN")
-        authenticator = connection_config.get("authenticator", "password")
+        account = parse_snowflake_account(str(connection_config["account"]))
+        user = str(connection_config["user"])
+        warehouse = str(connection_config.get("warehouse", "COMPUTE_WH"))
+        database = str(connection_config.get("database", "SNOWFLAKE"))
+        schema = str(connection_config.get("schema", "ACCOUNT_USAGE"))
+        role = str(connection_config.get("role", "ACCOUNTADMIN"))
+        authenticator = str(connection_config.get("authenticator", "password"))
 
         # Build Snowflake SQLAlchemy URL based on authentication method
         if authenticator == "externalbrowser":
@@ -125,7 +127,7 @@ class SnowflakeConnector(_BaseConnector):
             )
         else:
             # For password authentication
-            password = connection_config["password"]
+            password = str(connection_config["password"])
             snowflake_url = (
                 f"snowflake://{user}:{password}@{account}/" f"{database}/{schema}?warehouse={warehouse}&role={role}"
             )

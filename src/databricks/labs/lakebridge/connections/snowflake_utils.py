@@ -63,7 +63,7 @@ def validate_snowflake_account(account_identifier: str) -> bool:
 def build_snowflake_url(
     account: str,
     user: str,
-    password: str = None,
+    password: str | None = None,
     warehouse: str = "COMPUTE_WH",
     database: str = "SNOWFLAKE",
     schema: str = "ACCOUNT_USAGE",

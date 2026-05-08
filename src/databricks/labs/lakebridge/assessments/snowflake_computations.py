@@ -356,7 +356,7 @@ def _create_classified_queries(conn: duckdb.DuckDBPyConnection) -> None:
 
     _append_background_service_credits(conn, extract_ts)
 
-    row_count = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0]
+    row_count = _count(conn, "classified_queries")
     logger.info(f"Created classified_queries table with {row_count} rows")
 
 
@@ -379,6 +379,13 @@ def _table_exists(conn: duckdb.DuckDBPyConnection, table: str) -> bool:
     )
 
 
+def _count(conn: duckdb.DuckDBPyConnection, table: str) -> int:
+    """COUNT(*) with a non-None assertion to satisfy mypy on fetchone()."""
+    row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+    assert row is not None
+    return int(row[0])
+
+
 def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_ts: datetime) -> None:
     """Append SNOWPIPE / AUTOCLUSTERING / MATERIALIZED_VIEW rows to classified_queries.
 
@@ -394,7 +401,7 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
         has_db = name_column == "TABLE_NAME"
         database_expr = "DATABASE_NAME" if has_db else "NULL"
         schema_expr = "SCHEMA_NAME" if has_db else "NULL"
-        before = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0]
+        before = _count(conn, "classified_queries")
         conn.execute(
             f"""
             INSERT INTO classified_queries
@@ -419,7 +426,7 @@ def _append_background_service_credits(conn: duckdb.DuckDBPyConnection, extract_
             FROM {table_name}
         """
         )
-        added = conn.execute("SELECT COUNT(*) FROM classified_queries").fetchone()[0] - before
+        added = _count(conn, "classified_queries") - before
         logger.info("Appended %d %s rows to classified_queries", added, category)
 
 
@@ -445,7 +452,7 @@ def _create_annual_usage_by_category(conn: duckdb.DuckDBPyConnection) -> None:
     """
     )
 
-    row_count = conn.execute("SELECT COUNT(*) FROM annual_usage_by_category").fetchone()[0]
+    row_count = _count(conn, "annual_usage_by_category")
     logger.info(f"Created annual_usage_by_category table with {row_count} rows")
 
 
@@ -661,7 +668,7 @@ def _build_migration_complexity_table(conn: duckdb.DuckDBPyConnection) -> None:
     """
     )
 
-    row_count = conn.execute("SELECT COUNT(*) FROM migration_complexity").fetchone()[0]
+    row_count = _count(conn, "migration_complexity")
     by_complexity = conn.execute(
         "SELECT MIGRATION_COMPLEXITY, COUNT(*) FROM migration_complexity GROUP BY 1 ORDER BY 1"
     ).fetchall()

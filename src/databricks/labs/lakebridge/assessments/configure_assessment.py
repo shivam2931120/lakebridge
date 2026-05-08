@@ -271,7 +271,9 @@ def create_assessment_configurator(
     source_system: str, product_name: str, prompts: Prompts, credential_file=None
 ) -> AssessmentConfigurator:
     """Factory function to create the appropriate assessment configurator."""
-    configurators = {
+    # Annotated as type[AssessmentConfigurator] (concrete subclasses) so mypy
+    # doesn't widen the call-site to the abstract base.
+    configurators: dict[str, type[AssessmentConfigurator]] = {
         "mssql": ConfigureSqlServerAssessment,
         "synapse": ConfigureSynapseAssessment,
         "snowflake": ConfigureSnowflakeAssessment,

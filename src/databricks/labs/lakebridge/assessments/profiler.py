@@ -3,7 +3,7 @@ from pathlib import Path
 
 from databricks.labs.blueprint.tui import Prompts
 
-from databricks.labs.lakebridge.assessments.pipeline import PipelineClass
+from databricks.labs.lakebridge.assessments.pipeline import PipelineClass, DB_NAME
 from databricks.labs.lakebridge.assessments.profiler_config import PipelineConfig
 from databricks.labs.lakebridge.assessments.snowflake_computations import (
     DEFAULT_MIGRATION_TIMEOUT_SECONDS,
@@ -73,31 +73,12 @@ class Profiler:
         connect_config = cred_manager.get_credentials(platform)
         return DatabaseManager(platform, connect_config)
 
-    @staticmethod
-    def _resolve_query_params(extractor: DatabaseManager | None) -> dict | None:
-        # Pull the saved profiler config (e.g. lookback_days) off the extractor's connector,
-        # if it exposes one. Falls back to PipelineClass defaults when missing.
-        if extractor is None:
-            return None
-        connector = getattr(extractor, "connector", None)
-        config = getattr(connector, "config", None)
-        if not isinstance(config, dict):
-            return None
-        profiler_cfg = config.get("profiler")
-        if not isinstance(profiler_cfg, dict):
-            return None
-        lookback = profiler_cfg.get("lookback_days")
-        if lookback is None:
-            return None
-        return {"lookback_days": lookback}
-
     def _execute(self, platform: str, pipeline_config: PipelineConfig, extractor=None) -> None:
         if extractor is None:
             extractor = Profiler._setup_extractor(platform)
 
         try:
-            query_params = self._resolve_query_params(extractor)
-            pipeline = PipelineClass(pipeline_config, extractor, query_params=query_params)
+            pipeline = PipelineClass(pipeline_config, extractor)
             result = pipeline.execute()
             logger.info(f"Profile extraction completed for {platform}: {result}")
         except FileNotFoundError as e:
@@ -109,9 +90,10 @@ class Profiler:
 
         # Snowflake-specific post-extraction computations.
         if platform == "snowflake":
-            run_computations(pipeline.db_path)
-            self._run_migration_complexity_with_timeout(pipeline.db_path)
-            logger.info(f"Snowflake profiler output: {pipeline.db_path.resolve()}")
+            db_path = Path(pipeline_config.extract_folder).expanduser() / DB_NAME
+            run_computations(db_path)
+            self._run_migration_complexity_with_timeout(db_path)
+            logger.info(f"Snowflake profiler output: {db_path.resolve()}")
 
     @staticmethod
     def _locate_config(config_path: str | Path) -> Path:

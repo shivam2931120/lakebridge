@@ -7,6 +7,7 @@ import pytest
 
 from databricks.labs.lakebridge.assessments.pipeline import (
     PipelineClass,
+    DB_NAME,
     StepExecutionStatus,
     StepExecutionResult,
 )
@@ -84,7 +85,7 @@ def test_run_pipeline(
             StepExecutionStatus.SKIPPED,
         ), f"Step {result.step_name} failed with status {result.status}"
 
-    assert verify_output(get_logger, pipeline.db_path)
+    assert verify_output(get_logger, Path(pipeline_config.extract_folder))
 
 
 def test_run_sql_failure_pipeline(
@@ -141,9 +142,8 @@ def test_skipped_steps(sandbox_sqlserver: DatabaseManager, pipeline_config: Pipe
         assert result.error_message is None, "Skipped steps should not have error messages"
 
 
-def verify_output(get_logger, db_path):
-    """db_path: full path to the timestamped DuckDB extract (pipeline.db_path)."""
-    conn = duckdb.connect(str(db_path))
+def verify_output(get_logger, path):
+    conn = duckdb.connect(str(Path(path).expanduser()) + "/" + DB_NAME)
 
     expected_tables = ["usage", "inventory", "random_data"]
     logger = get_logger
@@ -214,7 +214,7 @@ def test_run_empty_result_pipeline(
     ]
 
     # Verify that no table was created (processing was skipped for empty resultset)
-    with duckdb.connect(str(pipeline.db_path)) as conn:
+    with duckdb.connect(str(Path(empty_result_config.extract_folder)) + "/" + DB_NAME) as conn:
         tables = conn.execute("SHOW TABLES").fetchall()
         table_names = [table[0] for table in tables]
 
@@ -239,7 +239,8 @@ def test_run_pipeline_with_ddl(
         ), f"Step {result.step_name} failed with status {result.status}"
 
     # Verify tables exist and have proper data types
-    with duckdb.connect(str(pipeline.db_path)) as conn:
+    db_path = str(Path(pipeline_config_with_ddl.extract_folder)) + "/" + DB_NAME
+    with duckdb.connect(db_path) as conn:
         # Check inventory table schema (created from DDL)
         inventory_schema = conn.execute("DESCRIBE inventory").fetchall()
         get_logger.info(f"Inventory schema: {inventory_schema}")
@@ -281,7 +282,8 @@ def test_run_pipeline_with_combined_ddl(
         ), f"Step {result.step_name} failed with status {result.status}"
 
     # Verify all tables from combined DDL were created
-    with duckdb.connect(str(pipeline.db_path)) as conn:
+    db_path = str(Path(pipeline_config_combined_ddl.extract_folder)) + "/" + DB_NAME
+    with duckdb.connect(db_path) as conn:
         # Check that all three tables exist
         tables = conn.execute("SHOW TABLES").fetchall()
         table_names = [table[0] for table in tables]

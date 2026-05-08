@@ -44,14 +44,6 @@ steps:
     frequency: daily
     flag: active
 
-  - name: adjusted_rate
-    type: sql
-    extract_source: src/databricks/labs/lakebridge/resources/assessments/snowflake/adjusted_rate.sql
-    mode: overwrite
-    frequency: once
-    flag: active
-    optional: true
-
   # Background-service usage tables. Optional because accounts that don't use
   # these features won't have rows; missing categories cleanly degrade to zero.
   - name: pipe_usage
@@ -60,7 +52,6 @@ steps:
     mode: overwrite
     frequency: daily
     flag: active
-    optional: true
 
   - name: automatic_clustering
     type: sql
@@ -68,7 +59,6 @@ steps:
     mode: overwrite
     frequency: daily
     flag: active
-    optional: true
 
   - name: materialized_view_refresh
     type: sql
@@ -76,4 +66,3 @@ steps:
     mode: overwrite
     frequency: daily
     flag: active
-    optional: true

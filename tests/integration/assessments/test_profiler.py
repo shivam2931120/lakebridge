@@ -32,7 +32,8 @@ def test_profile_execution(test_resources: Path, tmp_path: Path) -> None:
         extract_folder=str(extract_folder)
     )
     profiler.profile(pipeline_config=config)
-    assert (extract_folder / "profiler_extract.db").exists(), "Profiler extract database should be created"
+    # Filename is timestamped (profiler_extract_<ts>.db) so glob for the prefix.
+    assert list(extract_folder.glob("profiler_extract*.db")), "Profiler extract database should be created"
 
 
 def test_profile_execution_with_invalid_config(test_resources: Path) -> None:
@@ -67,4 +68,5 @@ def test_profile_execution_config_override(test_resources: Path, tmp_path: Path)
     profiler = Profiler("synapse")
     pipeline_config = PipelineClass.load_config_from_yaml(config_file_dest)
     profiler.profile(pipeline_config=pipeline_config)
-    assert (extract_folder / "profiler_extract.db").exists(), "Profiler extract database should be created"
+    # Filename is timestamped (profiler_extract_<ts>.db) so glob for the prefix.
+    assert list(extract_folder.glob("profiler_extract*.db")), "Profiler extract database should be created"

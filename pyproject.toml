@@ -147,12 +147,13 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope="function"
 
 [tool.mypy]
-exclude = ["tests/resources/.*"]
+exclude = ["tests/resources/.*", "references/.*"]
 
 [tool.black]
 target-version = ["py310"]
 line-length = 120
 skip-string-normalization = true
+extend-exclude = "references/.*"
 
 [tool.ruff]
 cache-dir = ".venv/ruff-cache"
@@ -179,7 +180,11 @@ lint.ignore = [
   "PLR2004",
 ]
 extend-exclude = [
-  "notebooks/*.py"
+  "notebooks/*.py",
+  # Reference copies of legacy Snowflake notebook code, kept verbatim for
+  # comparison against the new profiler. They use notebook-scope names like
+  # `spark` and `tables_to_ingest` that aren't valid as a standalone module.
+  "references/**",
 ]
 
 [tool.ruff.lint.flake8-tidy-imports]

@@ -195,11 +195,7 @@ lint.ignore = [
   "PLR2004",
 ]
 extend-exclude = [
-  "notebooks/*.py",
-  # Reference copies of legacy Snowflake notebook code, kept verbatim for
-  # comparison against the new profiler. They use notebook-scope names like
-  # `spark` and `tables_to_ingest` that aren't valid as a standalone module.
-  "references/**",
+  "notebooks/*.py"
 ]
 
 [tool.ruff.lint.flake8-tidy-imports]

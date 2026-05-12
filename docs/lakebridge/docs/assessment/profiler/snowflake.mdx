@@ -26,6 +26,12 @@ You'll need:
 
 If your account or user has a network policy, also see Snowflake's docs on [bypassing the network policy on a PAT](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens) for short-term testing from a dynamic IP.
 
+## Lookback window
+
+The profiler extracts the **last 30 days** of activity from `SNOWFLAKE.ACCOUNT_USAGE` (`QUERY_HISTORY`, `WAREHOUSE_METERING_HISTORY`, `STORAGE_USAGE`, etc.). Snowflake retains 365 days in `ACCOUNT_USAGE`, so usage older than 30 days is not currently captured — derived tables such as `annual_usage_by_category` reflect this 30-day window.
+
+If you need a longer window, edit the `-30` value in the SQL files under `src/databricks/labs/lakebridge/resources/assessments/snowflake/` (e.g., `query_history.sql`, `warehouse_usage.sql`) and reinstall. We chose 30 days as the default to keep extract size and migration-complexity runtime manageable on large accounts.
+
 ## Configure and run the profiler
 
 ```bash

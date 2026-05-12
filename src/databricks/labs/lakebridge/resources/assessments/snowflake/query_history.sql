@@ -42,5 +42,5 @@ FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
 -- CREDITS_USED_CLOUD_SERVICES; system/replication queries have NULL user_name;
 -- both legitimately belong in classified_queries (downstream joins are LEFT
 -- JOIN + COALESCE, so NULLs degrade cleanly to category='OTHER' and 0 compute).
-WHERE START_TIME >= DATEADD('day', -365, CURRENT_TIMESTAMP())
+WHERE START_TIME >= DATEADD('day', -30, CURRENT_TIMESTAMP())
 ORDER BY START_TIME DESC;

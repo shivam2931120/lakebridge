@@ -123,7 +123,7 @@ def test_configure_bigquery_credentials(tmp_path):
     prompts = MockPrompts(
         {
             r"Enter secret vault type \(local \| env\)": sorted(['local', 'env']).index("local"),
-            r"Enter BigQuery project/region pairs.*": "customer-prod-1=us, customer-admin=eu",
+            r"Enter BigQuery project/region pairs.*": "customer-prod-1.us, customer-admin.eu",
             r"Enter profiling window in days": "180",
             r"Enter max parallel SQLs per.*": "8",
             r"Select target Databricks platform": sorted(["aws", "azure", "gcp"]).index("gcp"),

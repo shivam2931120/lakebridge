@@ -9,15 +9,16 @@ import Admonition from '@theme/Admonition';
 - [Prerequisites](#prerequisites)
 - [Configure Connection to BigQuery](#configure-connection-to-bigquery)
 - [Execute the profiler](#execute-the-profiler)
-- [Pricing and cost projection](#pricing-and-cost-projection)
 - [Generate the dashboard](#generate-the-dashboard)
+- [Advanced](#advanced)
+  - [Pricing and cost projection](#pricing-and-cost-projection)
 
 ## Prerequisites
 
 ### 1. Download
 - gcloud CLI (https://cloud.google.com/sdk/docs/install)
 
-The BigQuery profiler uses the `google-cloud-bigquery` Python client (installed automatically by the pipeline runner); no ODBC driver or platform-specific binary is required.
+- No driver install required for the BigQuery profiler
 
 ### 2. Authenticate to GCP
 
@@ -27,7 +28,7 @@ The profiler authenticates with [Application Default Credentials (ADC)](https://
 gcloud auth application-default login
 ```
 
-For non-interactive use, ADC also supports a service-account JSON key (via `GOOGLE_APPLICATION_CREDENTIALS`) or [service-account impersonation](https://docs.cloud.google.com/docs/authentication/set-up-adc-local-dev-environment#sa-impersonation) — whichever your environment is configured for.
+For more options, please review the docs.
 
 ### 3. Required IAM permissions on the target BigQuery project(s)
 
@@ -87,10 +88,10 @@ Enter secret vault type (local | env)
 Enter a number between 0 and 1: 1
 Please provide BigQuery connection settings:
 
-Project/region pairs are entered as `project=region`, comma-separated.
-Example: my-proj-a=us, my-proj-b=eu-west-1
+Project/region pairs are entered as `project.region`, comma-separated.
+Example: my-proj-a.us, my-proj-b.eu-west-1
 
-Enter BigQuery project/region pairs (project=region, comma-separated): customer-prod-1=us, customer-admin=us
+Enter BigQuery project/region pairs (project.region, comma-separated): customer-prod-1.us, customer-admin.us
 Enter profiling window in days (default: 180):
 Enter max parallel SQLs per (project, region) iteration (default: 8):
 Please select target Databricks platform:
@@ -143,54 +144,6 @@ Final DuckDB contains **18 tables / views** by default:
 
 Setting `exclude_reservations_data: true` skips the 6 reservation/commitment BigQuery queries — the corresponding DuckDB tables are still created (empty) so the dashboard renders cleanly. Setting `exclude_pricing_analysis: true` skips step 2 entirely; use this when you only want raw extracts.
 
-## Pricing and cost projection
-
-Step 2 (`compute_pricing_analysis`) joins observed BigQuery slot usage with vendored price tables to produce **per-row cost projections** for the BigQuery → Databricks migration. This is the core of the "migration sizing" story the dashboard tells.
-
-### Where the prices come from
-
-Two reference CSVs are bundled inside the profiler package:
-
-- **`bigquery/data/cluster_pricing.csv`** — ~675 Databricks compute instance types across AWS / Azure / GCP, with `vm_per_hr` (compute price) and `jobs_photon_dbu` (DBU rate) columns.
-- **`bigquery/data/dbsql_pricing.csv`** — 54 Databricks SQL Warehouse SKU × cluster-size combinations with `dbu_per_hr` rates across the 3 clouds.
-
-These are point-in-time snapshots ported from the standalone GCP-native BigQuery profiler. To refresh, simply update the CSVs from Databricks' pricing page and the GCP BigQuery pricing page; no code change is needed.
-
-### What `target_cloud` selects
-
-The `target_cloud` field in `.credentials.yml` (`aws | azure | gcp`) selects **which Databricks deployment cloud the customer is migrating *to*** — not where their BigQuery runs. It drives a per-cloud `TUNING_INPUT_PARAMS` lookup in `bigquery/common/tuning_params.py` for:
-
-- Slot-to-Databricks-cores ratio (`db_cores_to_bq_slots_ratio`)
-- ETL/BI performance factors
-- Default executor count and instance type
-- DBU pricing assumptions
-- `bq_slot_pricing` (assumed BigQuery on-demand slot rate, in USD/slot-hour)
-- `storage_pricing` (Delta/object storage rate in USD per TB-month on the target cloud; used by the dashboard's storage-cost widgets)
-
-A BigQuery customer running on GCP can migrate *to* AWS or Azure — set `target_cloud` accordingly. The numbers in `TUNING_INPUT_PARAMS` are deliberately conservative defaults; tune them in code for what-if comparisons.
-
-### Percentile families
-
-`bq_slots_pricing_analysis` computes **six cost percentiles** per (project, region, time_window, workload_type):
-
-| Percentile | Meaning |
-|---|---|
-| `avg` | Average slot demand over the window |
-| `50th` | Median slot demand |
-| `90th` | 90th-percentile burst capacity |
-| `99th` | 99th-percentile burst capacity |
-| `max` | Peak slot demand |
-| `perf_based` | Derived directly from BigQuery's billed `slot_secs` divided by the `db_etl_effective_price_perf` factor — a "what it would have cost on Databricks at observed efficiency" estimate |
-
-The dashboard's "Estimation approach" filter widget lets you choose which percentile to project. **The default for `monthly_weight_projection` in `TUNING_INPUT_PARAMS` is `db_price_90th`** — a balanced choice between average and peak.
-
-### What the dashboard shows
-
-- BigQuery vs Databricks cost comparison by month, grouped by `workload_type` (BI vs ETL).
-- Per-project-region cost breakdown.
-- Table-storage migration sizing (`TB_to_migrate`, archival storage costs on the target cloud).
-- Reservation / commitment cost flow (when the customer is on BigQuery Editions and `exclude_reservations_data: false`).
-
 ## Generate the dashboard
 
 ```bash
@@ -229,5 +182,55 @@ This deploys:
 - The Lakeview dashboard `lakebridge_bigquery_profiler_summary` to your workspace.
 - An ingestion job that uploads the DuckDB extract to UC and writes one Delta table per DuckDB table under `<catalog>.<schema>`.
 - A `validation_report` Delta table summarizing extract health (WARN-everywhere — non-blocking).
+
+## Advanced
+
+### Pricing and cost projection
+
+Step 2 (`compute_pricing_analysis`) joins observed BigQuery slot usage with vendored price tables to produce **per-row cost projections** for the BigQuery → Databricks migration. This is the core of the "migration sizing" story the dashboard tells.
+
+#### Where the prices come from
+
+Two reference CSVs are bundled inside the profiler package:
+
+- **`bigquery/data/cluster_pricing.csv`** — ~675 Databricks compute instance types across AWS / Azure / GCP, with `vm_per_hr` (compute price) and `jobs_photon_dbu` (DBU rate) columns.
+- **`bigquery/data/dbsql_pricing.csv`** — 54 Databricks SQL Warehouse SKU × cluster-size combinations with `dbu_per_hr` rates across the 3 clouds.
+
+These are point-in-time snapshots ported from the standalone GCP-native BigQuery profiler. To refresh, simply update the CSVs from Databricks' pricing page and the GCP BigQuery pricing page; no code change is needed.
+
+#### What `target_cloud` selects
+
+The `target_cloud` field in `.credentials.yml` (`aws | azure | gcp`) selects **which Databricks deployment cloud the customer is migrating *to*** — not where their BigQuery runs. It drives a per-cloud `TUNING_INPUT_PARAMS` lookup in `bigquery/common/tuning_params.py` for:
+
+- Slot-to-Databricks-cores ratio (`db_cores_to_bq_slots_ratio`)
+- ETL/BI performance factors
+- Default executor count and instance type
+- DBU pricing assumptions
+- `bq_slot_pricing` (assumed BigQuery on-demand slot rate, in USD/slot-hour)
+- `storage_pricing` (Delta/object storage rate in USD per TB-month on the target cloud; used by the dashboard's storage-cost widgets)
+
+A BigQuery customer running on GCP can migrate *to* AWS or Azure — set `target_cloud` accordingly. The numbers in `TUNING_INPUT_PARAMS` are deliberately conservative defaults; tune them in code for what-if comparisons.
+
+#### Percentile families
+
+`bq_slots_pricing_analysis` computes **six cost percentiles** per (project, region, time_window, workload_type):
+
+| Percentile | Meaning |
+|---|---|
+| `avg` | Average slot demand over the window |
+| `50th` | Median slot demand |
+| `90th` | 90th-percentile burst capacity |
+| `99th` | 99th-percentile burst capacity |
+| `max` | Peak slot demand |
+| `perf_based` | Derived directly from BigQuery's billed `slot_secs` divided by the `db_etl_effective_price_perf` factor — a "what it would have cost on Databricks at observed efficiency" estimate |
+
+The dashboard's "Estimation approach" filter widget lets you choose which percentile to project. **The default for `monthly_weight_projection` in `TUNING_INPUT_PARAMS` is `db_price_90th`** — a balanced choice between average and peak.
+
+#### What the dashboard shows
+
+- BigQuery vs Databricks cost comparison by month, grouped by `workload_type` (BI vs ETL).
+- Per-project-region cost breakdown.
+- Table-storage migration sizing (`TB_to_migrate`, archival storage costs on the target cloud).
+- Reservation / commitment cost flow (when the customer is on BigQuery Editions and `exclude_reservations_data: false`).
 
 [Back to Configure Profiler](../#configure-profiler)

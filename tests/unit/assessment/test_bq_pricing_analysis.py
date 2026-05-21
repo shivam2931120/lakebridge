@@ -9,7 +9,6 @@ Also asserts `TUNING_INPUT_PARAMS` keys haven't drifted from the upstream dict.
 """
 
 import json
-import sys
 from unittest.mock import MagicMock
 
 import duckdb
@@ -91,34 +90,19 @@ def _seed_input_tables(db_path: str) -> None:
             conn.unregister("seed_df")
 
 
-def _run_pricing_execute(monkeypatch, tmp_path, target_cloud: str = "gcp"):
+def _run_pricing_execute(tmp_path, target_cloud: str = "gcp"):
     db_path = tmp_path / "profiler_extract.db"
     _seed_input_tables(str(db_path))
 
-    creds_file = tmp_path / "credentials.yml"
-    creds_file.write_text("placeholder: true\n")
-
     cred_manager = MagicMock()
     cred_manager.get_credentials.return_value = {"target_cloud": target_cloud}
-    monkeypatch.setattr(bq_pricing_analysis, "create_credential_manager", lambda *_a, **_kw: cred_manager)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "bq_pricing_analysis.py",
-            "--db-path",
-            str(db_path),
-            "--credential-config-path",
-            str(creds_file),
-        ],
-    )
 
-    bq_pricing_analysis.execute()
+    bq_pricing_analysis.execute(credential_manager=cred_manager, db_path=str(db_path))
     return db_path
 
 
-def test_pricing_analysis_produces_4_derived_entities(monkeypatch, tmp_path, capsys):
-    db_path = _run_pricing_execute(monkeypatch, tmp_path)
+def test_pricing_analysis_produces_4_derived_entities(tmp_path, capsys):
+    db_path = _run_pricing_execute(tmp_path)
     with duckdb.connect(str(db_path), read_only=True) as conn:
         # Tables (not views) — input_params + 2 CTAS outputs
         tables = {r[0] for r in conn.execute("SHOW TABLES").fetchall()}
@@ -154,60 +138,33 @@ def test_pricing_analysis_produces_4_derived_entities(monkeypatch, tmp_path, cap
     assert "wall_clock_seconds" in payload
 
 
-def test_pricing_analysis_rejects_unknown_target_cloud(monkeypatch, tmp_path, capsys):
+def test_pricing_analysis_rejects_unknown_target_cloud(tmp_path, capsys):
     db_path = tmp_path / "profiler_extract.db"
     _seed_input_tables(str(db_path))
-    creds_file = tmp_path / "credentials.yml"
-    creds_file.write_text("placeholder: true\n")
 
     cred_manager = MagicMock()
     cred_manager.get_credentials.return_value = {"target_cloud": "ibm-cloud"}
-    monkeypatch.setattr(bq_pricing_analysis, "create_credential_manager", lambda *_a, **_kw: cred_manager)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "bq_pricing_analysis.py",
-            "--db-path",
-            str(db_path),
-            "--credential-config-path",
-            str(creds_file),
-        ],
-    )
+
     with pytest.raises(SystemExit) as exc_info:
-        bq_pricing_analysis.execute()
+        bq_pricing_analysis.execute(credential_manager=cred_manager, db_path=str(db_path))
     assert exc_info.value.code == 1
     err_text = capsys.readouterr().err
     assert "Unknown target_cloud" in err_text
 
 
-def test_exclude_pricing_analysis_skips_step_2(monkeypatch, tmp_path, capsys):
+def test_exclude_pricing_analysis_skips_step_2(tmp_path, capsys):
     """Setting `profiler.exclude_pricing_analysis: true` should make step 2 exit cleanly
     without touching DuckDB. Customers who only want raw extracts opt out via this flag."""
     db_path = tmp_path / "profiler_extract.db"
     _seed_input_tables(str(db_path))
-    creds_file = tmp_path / "credentials.yml"
-    creds_file.write_text("placeholder: true\n")
 
     cred_manager = MagicMock()
     cred_manager.get_credentials.return_value = {
         "target_cloud": "gcp",
         "profiler": {"exclude_pricing_analysis": True},
     }
-    monkeypatch.setattr(bq_pricing_analysis, "create_credential_manager", lambda *_a, **_kw: cred_manager)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "bq_pricing_analysis.py",
-            "--db-path",
-            str(db_path),
-            "--credential-config-path",
-            str(creds_file),
-        ],
-    )
 
-    bq_pricing_analysis.execute()
+    bq_pricing_analysis.execute(credential_manager=cred_manager, db_path=str(db_path))
 
     # DuckDB should NOT have any of the step-2 output tables / view.
     with duckdb.connect(str(db_path), read_only=True) as conn:

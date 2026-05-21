@@ -31,7 +31,7 @@ import pandas as pd
 
 from databricks.labs.lakebridge import initialize_logging
 from databricks.labs.lakebridge.assessments import PRODUCT_NAME
-from databricks.labs.lakebridge.connections.credential_manager import create_credential_manager
+from databricks.labs.lakebridge.connections.credential_manager import CredentialManager, create_credential_manager
 from databricks.labs.lakebridge.connections.env_getter import EnvGetter
 from databricks.labs.lakebridge.resources.assessments.bigquery.common.tuning_params import TUNING_INPUT_PARAMS
 from databricks.labs.lakebridge.resources.assessments.common.cli import arguments_loader
@@ -69,11 +69,8 @@ def _count_rows(conn: duckdb.DuckDBPyConnection, table: str) -> int:
     return int(row[0])
 
 
-def execute() -> None:
-    db_path, _creds_file = arguments_loader(desc="BigQuery Pricing Analysis Script")
-
-    cred_manager = create_credential_manager(PRODUCT_NAME, EnvGetter())
-    bq_settings = cred_manager.get_credentials("bigquery")
+def execute(credential_manager: CredentialManager, db_path: str) -> None:
+    bq_settings = credential_manager.get_credentials("bigquery")
     profiler_cfg = bq_settings.get("profiler", {})
 
     # `exclude_pricing_analysis` lets customers opt out of step 2 (e.g. when they just
@@ -132,6 +129,7 @@ def execute() -> None:
             json.dumps(
                 {
                     "status": "success",
+                    "message": "BigQuery pricing analysis complete",
                     "tables": sorted(row_counts.keys()),
                     "rows": row_counts,
                     "wall_clock_seconds": wall_clock_seconds,
@@ -149,4 +147,8 @@ def execute() -> None:
 
 if __name__ == "__main__":
     initialize_logging()
-    execute()
+    _db_path, _creds_file = arguments_loader(desc="BigQuery Pricing Analysis Script")
+    execute(
+        credential_manager=create_credential_manager(PRODUCT_NAME, EnvGetter()),
+        db_path=_db_path,
+    )

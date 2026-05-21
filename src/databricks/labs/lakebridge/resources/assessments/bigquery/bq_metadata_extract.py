@@ -22,16 +22,17 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
+from typing import Any, Callable
 
 import pandas as pd
+from google.cloud import bigquery
 
 from databricks.labs.lakebridge import initialize_logging
 from databricks.labs.lakebridge.assessments import PRODUCT_NAME
-from databricks.labs.lakebridge.connections.credential_manager import create_credential_manager
+from databricks.labs.lakebridge.connections.credential_manager import CredentialManager, create_credential_manager
 from databricks.labs.lakebridge.connections.env_getter import EnvGetter
-from databricks.labs.lakebridge.resources.assessments.bigquery.common.compiler import Compiler
 from databricks.labs.lakebridge.resources.assessments.bigquery.common.functions import create_bigquery_client
+from databricks.labs.lakebridge.resources.assessments.bigquery.common.sql_substituter import SqlSubstituter
 from databricks.labs.lakebridge.resources.assessments.common.cli import arguments_loader
 from databricks.labs.lakebridge.resources.assessments.common.duckdb_helpers import save_to_duckdb
 
@@ -101,7 +102,7 @@ def _select_sql_files(profiler_cfg: dict[str, Any]) -> list[str]:
 
 def _run_sql_for_iteration(
     sql_filename: str,
-    compiler: Compiler,
+    sql_substituter: SqlSubstituter,
     bq_client: Any,
     project_region: str,
 ) -> tuple[str, pd.DataFrame, float]:
@@ -111,7 +112,7 @@ def _run_sql_for_iteration(
     query + result download, surfaced to the caller for per-SQL progress logging.
     """
     raw_sql = _load_resource_text("sql-client-run", sql_filename)
-    compiled_sql = compiler.compile(sql_filename, raw_sql)
+    compiled_sql = sql_substituter.substitute(sql_filename, raw_sql)
     logger.debug(f"Running {sql_filename} for {project_region}")
     start = time.monotonic()
     df = bq_client.query(compiled_sql).to_dataframe()
@@ -131,10 +132,11 @@ def _run_iteration(
     max_parallel_sqls: int,
     accumulators: dict[str, list[pd.DataFrame]],
     accumulator_lock: threading.Lock,
+    bigquery_client_factory: Callable[[str, str], "bigquery.Client"],
 ) -> None:
     project_region = f"{project_id}.region-{region}"
-    bq_client = create_bigquery_client(project_id, region)
-    compiler = Compiler(
+    bq_client = bigquery_client_factory(project_id, region)
+    sql_substituter = SqlSubstituter(
         substitutions,
         project_region=project_region,
         profiling_window_in_days=profiling_window_days,
@@ -146,7 +148,9 @@ def _run_iteration(
 
     with ThreadPoolExecutor(max_workers=max_parallel_sqls) as executor:
         future_to_file = {
-            executor.submit(_run_sql_for_iteration, sql_filename, compiler, bq_client, project_region): sql_filename
+            executor.submit(
+                _run_sql_for_iteration, sql_filename, sql_substituter, bq_client, project_region
+            ): sql_filename
             for sql_filename in sql_files
         }
         for future in as_completed(future_to_file):
@@ -189,6 +193,11 @@ def _empty_df_for_analysis_type(analysis_type: str, analysis_types: dict[str, An
         dtype = _BQ_TYPE_TO_PANDAS.get(f["type"].lower(), "object")
         columns[name] = pd.Series(dtype=dtype)
     if columns:
+        # Mirror the live extract path which appends a `source` column to every DataFrame
+        # (`_run_sql_for_iteration` line ~122). Without this, a previously-written empty stub
+        # (N cols) blocks a subsequent real-data write (N+1 cols) with a DuckDB Binder Error
+        # on TRUNCATE + INSERT.
+        columns["source"] = pd.Series(dtype="object")
         return pd.DataFrame(columns)
     return pd.DataFrame()
 
@@ -221,11 +230,12 @@ def _write_reference_tables(db_path: str) -> dict[str, int]:
     return {"bq_cluster_pricing": len(cluster_df), "bq_sqlwarehouse_pricing": len(sqlwh_df)}
 
 
-def execute() -> None:
-    db_path, _creds_file = arguments_loader(desc="BigQuery Metadata Extract Script")
-
-    cred_manager = create_credential_manager(PRODUCT_NAME, EnvGetter())
-    bq_settings = cred_manager.get_credentials("bigquery")
+def execute(
+    credential_manager: CredentialManager,
+    bigquery_client_factory: Callable[[str, str], bigquery.Client],
+    db_path: str,
+) -> None:
+    bq_settings = credential_manager.get_credentials("bigquery")
 
     pairs: list[dict[str, str]] = bq_settings["pairs"]
     profiling_window_days: int = int(bq_settings.get("profiling_window_days", 180))
@@ -261,6 +271,7 @@ def execute() -> None:
                 max_parallel_sqls=max_parallel_sqls,
                 accumulators=accumulators,
                 accumulator_lock=accumulator_lock,
+                bigquery_client_factory=bigquery_client_factory,
             )
 
         row_counts = _write_accumulators(accumulators, db_path, analysis_types)
@@ -275,6 +286,7 @@ def execute() -> None:
             json.dumps(
                 {
                     "status": "success",
+                    "message": "BigQuery metadata extract complete",
                     "tables": sorted(row_counts.keys()),
                     "rows": row_counts,
                     "wall_clock_seconds": wall_clock_seconds,
@@ -291,4 +303,9 @@ def execute() -> None:
 
 if __name__ == "__main__":
     initialize_logging()
-    execute()
+    _db_path, _creds_file = arguments_loader(desc="BigQuery Metadata Extract Script")
+    execute(
+        credential_manager=create_credential_manager(PRODUCT_NAME, EnvGetter()),
+        bigquery_client_factory=create_bigquery_client,
+        db_path=_db_path,
+    )

@@ -8,7 +8,6 @@ The BQ client is fully mocked — these tests verify that:
 """
 
 import json
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -17,7 +16,7 @@ import pandas as pd
 import pytest
 
 from databricks.labs.lakebridge.resources.assessments.bigquery import bq_metadata_extract
-from databricks.labs.lakebridge.resources.assessments.bigquery.common.compiler import Compiler
+from databricks.labs.lakebridge.resources.assessments.bigquery.common.sql_substituter import SqlSubstituter
 
 
 def _canned_df_for(sql_filename: str, project_region: str) -> pd.DataFrame:
@@ -33,7 +32,7 @@ def _canned_df_for(sql_filename: str, project_region: str) -> pd.DataFrame:
     return df
 
 
-def _fake_run_sql_for_iteration(sql_filename, _compiler, _bq_client, project_region):
+def _fake_run_sql_for_iteration(sql_filename, _sql_substituter, _bq_client, project_region):
     """Stand-in for `bq_metadata_extract._run_sql_for_iteration` that skips BQ entirely.
 
     Mirrors the production function's responsibilities that matter at the test boundary:
@@ -66,29 +65,18 @@ def fake_credentials(tmp_path):
     return creds
 
 
-def _run_execute(monkeypatch, tmp_path, credentials, argv_extras=None):
+def _run_execute(monkeypatch, tmp_path, credentials):
     db_path = tmp_path / "profiler_extract.db"
-    creds_file = tmp_path / "credentials.yml"
-    creds_file.write_text("placeholder: true\n")
-
-    argv = [
-        "bq_metadata_extract.py",
-        "--db-path",
-        str(db_path),
-        "--credential-config-path",
-        str(creds_file),
-    ]
-    if argv_extras:
-        argv.extend(argv_extras)
-    monkeypatch.setattr(sys, "argv", argv)
 
     cred_manager = MagicMock()
     cred_manager.get_credentials.return_value = credentials
-    monkeypatch.setattr(bq_metadata_extract, "create_credential_manager", lambda *_args, **_kw: cred_manager)
-    monkeypatch.setattr(bq_metadata_extract, "create_bigquery_client", lambda *_a, **_kw: MagicMock())
     monkeypatch.setattr(bq_metadata_extract, "_run_sql_for_iteration", _fake_run_sql_for_iteration)
 
-    bq_metadata_extract.execute()
+    bq_metadata_extract.execute(
+        credential_manager=cred_manager,
+        bigquery_client_factory=lambda *_a, **_kw: MagicMock(),
+        db_path=str(db_path),
+    )
     return db_path
 
 
@@ -183,7 +171,7 @@ def test_exclude_reservations_data_yields_empty_reservation_tables(monkeypatch, 
     assert _row_count(db_path, "workload_types") > 0
 
 
-def test_compiler_substitutes_project_region():
+def test_sql_substituter_substitutes_project_region():
     substitutions = [
         {
             "file_path": "sql-client-run/fulfillment_analysis.sql",
@@ -198,12 +186,12 @@ def test_compiler_substitutes_project_region():
         },
     ]
     raw_sql = "SET metadatalevel = 'my-gcp-project.region-us';\nSELECT 1;\n"
-    compiler = Compiler(substitutions, project_region="customer.region-eu")
-    compiled = compiler.compile("fulfillment_analysis.sql", raw_sql)
+    sql_substituter = SqlSubstituter(substitutions, project_region="customer.region-eu")
+    compiled = sql_substituter.substitute("fulfillment_analysis.sql", raw_sql)
     assert "customer.region-eu" in compiled
     assert "my-gcp-project.region-us" not in compiled
 
 
-def test_compiler_requires_project_region():
+def test_sql_substituter_requires_project_region():
     with pytest.raises(ValueError, match="project_region"):
-        Compiler([], profiling_window_in_days=180)
+        SqlSubstituter([], profiling_window_in_days=180)

@@ -187,46 +187,5 @@ def sandbox_redshift(sandbox_redshift_config: JsonObject) -> DatabaseManager:
 
 
 @pytest.fixture()
-def sandbox_bigquery_config() -> JsonObject:
-    """Minimal BigQuery connection config (project + region) for direct BQ-client construction.
-
-    Reads TEST_BQ_PROJECT_ID / TEST_BQ_REGION from the standard Lakebridge CI vault
-    (debug-env.json on local dev). Reusable across any BQ-related test, not coupled to the
-    profiler pipeline. Mirrors `sandbox_synapse_config` in scope.
-    """
-    env = TestEnvGetter(True)
-    return {
-        "project": env.get("TEST_BQ_PROJECT_ID"),
-        "region": env.get("TEST_BQ_REGION"),
-    }
-
-
-@pytest.fixture()
-def sandbox_bigquery_cred_config(sandbox_bigquery_config: JsonObject) -> JsonObject:
-    """Full credentials.yml-shape config for the BigQuery profiler pipeline test.
-
-    Composes the reusable `sandbox_bigquery_config` connection fixture with profiler-specific
-    fields (window, parallelism, profiler exclusions). Mirrors `sandbox_synapse_cred_config`
-    in scope. Auth is via ADC; no SA-key path is wired into the fixture.
-    """
-    return {
-        "secret_vault_type": "local",
-        "secret_vault_name": None,
-        "bigquery": {
-            "pairs": [{"project": sandbox_bigquery_config["project"], "region": sandbox_bigquery_config["region"]}],
-            "profiling_window_days": 180,
-            "target_cloud": "gcp",
-            "max_parallel_sqls": 4,
-            "profiler": {
-                "redact_query_text": True,
-                "exclude_reservations_data": True,
-                "exclude_streaming_metrics": False,
-                "exclude_pricing_analysis": False,
-            },
-        },
-    }
-
-
-@pytest.fixture()
 def recon_id() -> UUID:
     return UUID("00112233-4455-6677-8899-aabbccddeeff")

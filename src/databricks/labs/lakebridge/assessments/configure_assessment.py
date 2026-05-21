@@ -20,26 +20,30 @@ logger = logging.getLogger(__name__)
 
 
 def _parse_project_region_pairs(raw: str) -> list[dict[str, str]]:
-    """Parse `project=region, project=region, ...` into a list of {project, region} dicts.
+    """Parse `project.region, project.region, ...` into a list of {project, region} dicts.
 
-    Each token must contain exactly one `=` with non-empty sides; empty tokens are ignored
-    (so trailing/duplicate commas are tolerated). Raises ValueError on malformed input —
+    Uses Google's fully-qualified resource-path convention
+    (https://cloud.google.com/iam/docs/full-resource-names#bigquery). Each token must
+    contain exactly one `.` with non-empty sides; empty tokens are ignored (so
+    trailing/duplicate commas are tolerated). Raises ValueError on malformed input —
     the caller surfaces this to the user during interactive configuration.
+
+    GCP project IDs cannot contain `.`, so splitting on the single dot is unambiguous.
     """
     pairs: list[dict[str, str]] = []
     for token in raw.split(","):
         token = token.strip()
         if not token:
             continue
-        if token.count("=") != 1:
-            raise ValueError(f"Invalid project/region pair '{token}': expected exactly one '=' (e.g. proj-a=us)")
-        project, _, region = token.partition("=")
+        if token.count(".") != 1:
+            raise ValueError(f"Invalid project/region pair '{token}': expected exactly one '.' (e.g. proj-a.us)")
+        project, _, region = token.partition(".")
         project, region = project.strip(), region.strip()
         if not project or not region:
-            raise ValueError(f"Invalid project/region pair '{token}': both sides of '=' must be non-empty")
+            raise ValueError(f"Invalid project/region pair '{token}': both sides of '.' must be non-empty")
         pairs.append({"project": project, "region": region})
     if not pairs:
-        raise ValueError("At least one project/region pair is required (e.g. proj-a=us)")
+        raise ValueError("At least one project/region pair is required (e.g. proj-a.us)")
     return pairs
 
 
@@ -231,10 +235,10 @@ class ConfigureBigQueryAssessment(AssessmentConfigurator):
 
         logger.info("Please provide BigQuery connection settings:")
         logger.info(
-            "\nProject/region pairs are entered as `project=region`, comma-separated. "
-            "Example: my-proj-a=us, my-proj-b=eu-west-1\n"
+            "\nProject/region pairs are entered as `project.region`, comma-separated. "
+            "Example: my-proj-a.us, my-proj-b.eu-west-1\n"
         )
-        pairs_raw = self.prompts.question("Enter BigQuery project/region pairs (project=region, comma-separated)")
+        pairs_raw = self.prompts.question("Enter BigQuery project/region pairs (project.region, comma-separated)")
         pairs = _parse_project_region_pairs(pairs_raw)
 
         profiling_window_days = int(
@@ -288,4 +292,4 @@ def create_assessment_configurator(
     if source_system not in configurators:
         raise ValueError(f"Unsupported source system: {source_system}")
 
-    return configurators[source_system](product_name, prompts, source_system, credential_file)  # type: ignore[abstract]
+    return configurators[source_system](product_name, prompts, source_system, credential_file)

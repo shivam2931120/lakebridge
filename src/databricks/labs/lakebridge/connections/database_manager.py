@@ -12,7 +12,7 @@ import pandas as pd
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine, URL
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError, SQLAlchemyError
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm.session import Session
 import redshift_connector  # type: ignore[import-untyped]
 
@@ -102,37 +102,7 @@ class SnowflakeConnector(_BaseConnector):
         password = str(connection_config["password"])
 
         snowflake_url = f"snowflake://{user}:{password}@{account}/{database}/{schema}?warehouse={warehouse}&role={role}"
-
-        engine = create_engine(snowflake_url)
-        # Force a real connection now so PAT/network-policy failures surface with
-        # actionable guidance instead of in the middle of pipeline execution.
-        try:
-            with engine.connect():
-                pass
-        except SQLAlchemyError as e:
-            self.raise_friendly_connect_error(e)
-        return engine
-
-    @staticmethod
-    def raise_friendly_connect_error(error: Exception) -> None:
-        msg = str(error)
-        docs_url = "https://docs.snowflake.com/en/user-guide/programmatic-access-tokens"
-        if "Network policy is required" in msg or "IP not allowed" in msg or "390422" in msg:
-            raise ConnectionError(
-                "Snowflake rejected the connection because of a network policy.\n"
-                "  - If no policy is attached to the account or user, Snowflake still requires the PAT to have one.\n"
-                "  - Quick fix: in Snowsight, open the PAT's '...' menu and choose 'Bypass requirement for network policy' "
-                f"(max 24h). See Snowflake's PAT docs: {docs_url}\n"
-                f"  - Original error: {msg}"
-            ) from error
-        if "Invalid OAuth access token" in msg or "Incorrect username or password" in msg:
-            raise ConnectionError(
-                "Snowflake rejected the credentials. The PAT may be expired, revoked, mistyped, or for a different user.\n"
-                f"  - Regenerate a token: {docs_url}\n"
-                f"  - Original error: {msg}"
-            ) from error
-        # No friendly mapping for this error — re-raise with cause preserved.
-        raise error
+        return create_engine(snowflake_url)
 
 
 class MSSQLConnector(_BaseConnector):

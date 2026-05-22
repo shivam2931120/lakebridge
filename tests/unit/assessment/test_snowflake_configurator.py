@@ -51,7 +51,6 @@ def test_configure_snowflake_credentials_writes_expected_yaml(tmp_path):
                 "database": "SNOWFLAKE",
                 "schema": "ACCOUNT_USAGE",
                 "role": "ACCOUNTADMIN",
-                "authenticator": "password",
                 "password": "fake-pat-token",
             },
         },

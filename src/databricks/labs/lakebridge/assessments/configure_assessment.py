@@ -218,7 +218,6 @@ class ConfigureSnowflakeAssessment(AssessmentConfigurator):
             "database": self.prompts.question("Enter database name", default="SNOWFLAKE"),
             "schema": self.prompts.question("Enter schema name", default="ACCOUNT_USAGE"),
             "role": self.prompts.question("Enter role", default="ACCOUNTADMIN"),
-            "authenticator": "password",
             "password": self.prompts.password("Enter Programmatic Access Token (PAT)"),
         }
 

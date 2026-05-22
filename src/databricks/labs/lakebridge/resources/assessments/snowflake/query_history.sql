@@ -39,8 +39,7 @@ SELECT
 FROM SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY
 -- No NULL filters: legacy ingested SELECT * with no WHERE clause and we need
 -- parity. Cloud-services-only queries (NULL warehouse_name) carry the bulk of
--- CREDITS_USED_CLOUD_SERVICES; system/replication queries have NULL user_name;
--- both legitimately belong in classified_queries (downstream joins are LEFT
--- JOIN + COALESCE, so NULLs degrade cleanly to category='OTHER' and 0 compute).
+-- CREDITS_USED_CLOUD_SERVICES; system/replication queries have NULL user_name.
+-- Downstream analytics should LEFT JOIN + COALESCE so NULLs degrade cleanly.
 WHERE START_TIME >= DATEADD('day', -365, CURRENT_TIMESTAMP())
 ORDER BY START_TIME DESC;

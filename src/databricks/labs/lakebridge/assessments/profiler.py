@@ -1,9 +1,8 @@
 import logging
 from pathlib import Path
 
-from databricks.labs.lakebridge.assessments.pipeline import PipelineClass, DB_NAME
+from databricks.labs.lakebridge.assessments.pipeline import PipelineClass
 from databricks.labs.lakebridge.assessments.profiler_config import PipelineConfig
-from databricks.labs.lakebridge.assessments.snowflake_computations import run_post_extraction
 from databricks.labs.lakebridge.connections.database_manager import DatabaseManager
 from databricks.labs.lakebridge.connections.credential_manager import (
     create_credential_manager,
@@ -79,9 +78,6 @@ class Profiler:
         except Exception as e:
             logger.error(f"Error executing pipeline for source {platform}: {e}")
             raise RuntimeError(f"Pipeline execution failed for source {platform} : {e}") from e
-
-        if platform == "snowflake":
-            run_post_extraction(Path(pipeline_config.extract_folder).expanduser() / DB_NAME)
 
     @staticmethod
     def _locate_config(config_path: str | Path) -> Path:

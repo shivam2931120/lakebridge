@@ -99,21 +99,11 @@ class SnowflakeConnector(_BaseConnector):
         database = str(connection_config.get("database", "SNOWFLAKE"))
         schema = str(connection_config.get("schema", "ACCOUNT_USAGE"))
         role = str(connection_config.get("role", "ACCOUNTADMIN"))
-        authenticator = str(connection_config.get("authenticator", "password"))
+        password = str(connection_config["password"])
 
-        # Build Snowflake SQLAlchemy URL based on authentication method
-        if authenticator == "externalbrowser":
-            # For external browser authentication, don't include password in URL
-            snowflake_url = (
-                f"snowflake://{user}@{account}/"
-                f"{database}/{schema}?warehouse={warehouse}&role={role}&authenticator=externalbrowser"
-            )
-        else:
-            # For password authentication
-            password = str(connection_config["password"])
-            snowflake_url = (
-                f"snowflake://{user}:{password}@{account}/" f"{database}/{schema}?warehouse={warehouse}&role={role}"
-            )
+        snowflake_url = (
+            f"snowflake://{user}:{password}@{account}/{database}/{schema}?warehouse={warehouse}&role={role}"
+        )
 
         engine = create_engine(snowflake_url)
         # Force a real connection now so PAT/network-policy failures surface with

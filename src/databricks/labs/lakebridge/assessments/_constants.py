@@ -7,10 +7,11 @@ PLATFORM_TO_SOURCE_TECHNOLOGY_CFG = {
     "synapse": "src/databricks/labs/lakebridge/resources/assessments/synapse/pipeline_config.yml",
     "snowflake": "src/databricks/labs/lakebridge/resources/assessments/snowflake/pipeline_config.yml",
     "mssql": "src/databricks/labs/lakebridge/resources/assessments/mssql/pipeline_config.yml",
+    "legacy_synapse": "src/databricks/labs/lakebridge/resources/assessments/legacy_synapse/pipeline_config.yml",
 }
 
 # TODO modify this PLATFORM_TO_SOURCE_TECHNOLOGY.keys() once all platforms are supported
-PROFILER_SOURCE_SYSTEM = ["synapse", "snowflake", "mssql"]
+PROFILER_SOURCE_SYSTEM = ["synapse", "snowflake", "mssql", "legacy_synapse"]
 
 
 # This flag indicates whether a connector is required for the source system when pipeline is trigger
@@ -21,4 +22,5 @@ CONNECTOR_REQUIRED = {
     "synapse": False,
     "mssql": True,
     "snowflake": True,
+    "legacy_synapse": True,
 }

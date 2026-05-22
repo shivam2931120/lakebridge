@@ -8,7 +8,6 @@ from databricks.labs.lakebridge.connections.snowflake_utils import (
     validate_snowflake_account,
 )
 
-
 # ---- friendly connect-error mapping -------------------------------------------------
 
 

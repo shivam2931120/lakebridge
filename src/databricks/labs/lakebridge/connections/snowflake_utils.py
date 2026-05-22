@@ -58,5 +58,3 @@ def validate_snowflake_account(account_identifier: str) -> bool:
     # They cannot be empty and should not contain spaces or special characters
     pattern = r'^[A-Za-z0-9\-_]+$'
     return bool(re.match(pattern, account_identifier))
-
-

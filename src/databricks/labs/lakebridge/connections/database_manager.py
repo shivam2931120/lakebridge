@@ -101,9 +101,7 @@ class SnowflakeConnector(_BaseConnector):
         role = str(connection_config.get("role", "ACCOUNTADMIN"))
         password = str(connection_config["password"])
 
-        snowflake_url = (
-            f"snowflake://{user}:{password}@{account}/{database}/{schema}?warehouse={warehouse}&role={role}"
-        )
+        snowflake_url = f"snowflake://{user}:{password}@{account}/{database}/{schema}?warehouse={warehouse}&role={role}"
 
         engine = create_engine(snowflake_url)
         # Force a real connection now so PAT/network-policy failures surface with
